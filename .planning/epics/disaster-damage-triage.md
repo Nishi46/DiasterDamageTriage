@@ -25,19 +25,19 @@ After a storm, duplicate and vague damage reports hide what a public works crew 
 
 | # | Feature | Status | Spec | Plan | Depends On |
 |---|---------|--------|------|------|------------|
-| 1 | Foundation and data model | todo | — | — | — |
-| 2 | Report intake | todo | — | — | #1 |
-| 3 | Extraction worker | todo | — | — | #2 |
-| 4 | Live map and incident list | todo | — | — | #3 |
-| 5 | Merge engine | todo | — | — | #3 |
-| 6 | Priority rules | todo | — | — | #5 |
-| 7 | Incident detail with undo and split | todo | — | — | #4, #6 |
-| 8 | Work order approval | todo | — | — | #7 |
-| 9 | Evals and storm simulator | todo | — | — | #3, #5, #6 |
-| 10 | Kafka adapter (optional) | todo | — | — | #1, #9 |
-| 11 | Ship: CI, hosting, README, demo | todo | — | — | #8, #9 |
-| 12 | Voice notes (should have) | todo | — | — | #2, #3 |
-| 13 | Landmark location (should have) | todo | — | — | #3 |
+| 1 | Foundation and data model | spec | [spec](../specs/foundation-and-data-model.md) | — | — |
+| 2 | Report intake | spec | [spec](../specs/report-intake.md) | — | #1 |
+| 3 | Extraction worker | spec | [spec](../specs/extraction-worker.md) | — | #2 |
+| 4 | Live map and incident list | spec | [spec](../specs/live-map.md) | — | #3 |
+| 5 | Merge engine | spec | [spec](../specs/merge-engine.md) | — | #3 |
+| 6 | Priority rules | spec | [spec](../specs/priority-rules.md) | — | #5 |
+| 7 | Incident detail with undo and split | spec | [spec](../specs/incident-detail.md) | — | #4, #6 |
+| 8 | Work order approval | spec | [spec](../specs/work-order.md) | — | #7 |
+| 9 | Evals and storm simulator | spec | [spec](../specs/evals-and-storm-simulator.md) | — | #3, #5, #6 |
+| 10 | Kafka adapter (optional) | spec | [spec](../specs/kafka-adapter.md) | — | #1, #9 |
+| 11 | Ship: CI, hosting, README, demo | spec | [spec](../specs/ship.md) | — | #8, #9 |
+| 12 | Voice notes (should have) | spec | [spec](../specs/voice-notes.md) | — | #2, #3 |
+| 13 | Landmark location (should have) | spec | [spec](../specs/landmark-location.md) | — | #3 |
 
 Planned weeks: 1–4 in week 1, 5–7 in week 2, 8–10 in week 3, 11–13 in week 4.
 

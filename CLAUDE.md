@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-There is no code yet. The source of truth for requirements is `Disaster damage triage project scope.md`. Read it before planning any feature. When build, test or lint tooling is added, record the real commands here (including how to run a single test). Don't guess them.
+There is no code yet. The source of truth for requirements is `Disaster damage triage project scope.md`. Read it before planning any feature. The plan is in `.planning/epics/disaster-damage-triage.md` (13 features). Each feature's spec is in `.planning/specs/`. `.planning/specs/_shared-contracts.md` is binding for every feature: its *Cross-spec resolutions* section overrides individual specs where they differ (locking order, `received_at`, the `report_effective_locations` view, the replay cache). When build, test or lint tooling is added, record the real commands here (including how to run a single test). Don't guess them.
 
 ## What this is
 
@@ -38,6 +38,7 @@ Report form → FastAPI intake → Queue → LangGraph agent (extract + locate) 
   - Every change is a row in `incident_events` (`create | merge | split | undo`, with an `actor` and the `evidence` behind the merge: distance, similarity, time gap).
   - Undo is a split of exactly the reports that merge brought in, which avoids ordering problems.
   - Undo and split also write `merge_blocks` pairs. The auto-merger must exclude these pairs, or it will re-merge them on the next nearby report.
+- **Model outputs go in `report_extractions`, never on `reports`.** There is one row per model run, never changed, recording the model, prompt version and a 768-dimension embedding. The current extraction is the newest succeeded row. Only compare embeddings that share the same `embedding_model`. This table is also the storm-replay cache.
 - **Nothing is dispatched without human approval.** Work orders are drafts until the dispatcher approves them.
 - **The storm replay uses saved model outputs.** The storm simulator (500 reports) must replay cached extraction results rather than calling the Gemini API, which has low daily limits. A replay must lose 0 reports.
 
