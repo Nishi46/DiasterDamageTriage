@@ -1,0 +1,58 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project status
+
+There is no code yet. The source of truth for requirements is `Disaster damage triage project scope.md`. Read it before planning any feature. When build, test or lint tooling is added, record the real commands here (including how to run a single test). Don't guess them.
+
+## What this is
+
+A 4-week portfolio prototype (about 15 hours a week). A resident submits a damage report from a phone (photo, text, optional voice note, GPS). An agent extracts the damage type and location. Duplicate reports merge into incidents, and rules rank them on a live map. A dispatcher approves or rejects a drafted work order.
+
+Scope is limited to one town, non-emergency damage and four damage types: fallen tree, flooding, road damage, downed line or pole. All reports are made up. This is not an emergency dispatch system. Don't add 911 or emergency features, and don't use real resident data.
+
+## Planned architecture
+
+```
+Report form → FastAPI intake → Queue → LangGraph agent (extract + locate) → Merge and rank → Live map
+                                                                                          → Work order (human approves)
+```
+
+- **Frontend:** React, TypeScript and MapLibre, with OpenFreeMap tiles (no API key).
+- **Backend:** Python, FastAPI, LangChain and LangGraph.
+- **Database:** Postgres with PostGIS (spatial merging) and pgvector (similarity merging). Docker locally, Supabase when hosted.
+- **Queue (decided):** pipeline code talks only to a small queue interface. Build the Postgres implementation first (`FOR UPDATE SKIP LOCKED`) and use it everywhere in weeks 1–2, including the hosted demo. A Kafka implementation of the same interface comes in week 3 and is the first thing cut if week 3 slips. Either way, processing must be idempotent by report ID, because a report can be delivered more than once.
+- **Models:** Gemini API free tier, with Ollama as the local fallback. faster-whisper runs speech to text locally.
+- **Evals and tracing:** pytest, LangSmith free plan and GitHub Actions.
+- **Hosting:** Render free web service, plus Cloudflare Quick Tunnel for live phone testing (browser geolocation needs HTTPS).
+
+## Design constraints that span multiple components
+
+- **$0 total cost.** Don't add AWS, Mapbox, paid model APIs, or anything that needs billing turned on.
+- **The model extracts, rules rank.** Priority is rule-based and must output human-readable reasons, for example "road blocked". The LLM produces structured fields such as type, severity and hazards. It does not choose the rank.
+- **Every merge is reversible (decided design):**
+  - `reports` never change after insert.
+  - `incidents` are groupings whose centroid, type and priority are cached and recalculated from their active reports.
+  - Membership lives in `incident_reports`, with `added_by_event_id` and `removed_by_event_id`; soft-delete a link, never overwrite it.
+  - Every change is a row in `incident_events` (`create | merge | split | undo`, with an `actor` and the `evidence` behind the merge: distance, similarity, time gap).
+  - Undo is a split of exactly the reports that merge brought in, which avoids ordering problems.
+  - Undo and split also write `merge_blocks` pairs. The auto-merger must exclude these pairs, or it will re-merge them on the next nearby report.
+- **Nothing is dispatched without human approval.** Work orders are drafts until the dispatcher approves them.
+- **The storm replay uses saved model outputs.** The storm simulator (500 reports) must replay cached extraction results rather than calling the Gemini API, which has low daily limits. A replay must lose 0 reports.
+
+## Evaluation targets
+
+These are measured against about 100 hand-labeled, made-up reports. They are targets, not results, so report only measured numbers.
+
+| Measure | Target |
+| --- | --- |
+| Merge precision / recall | ≥ 90% / ≥ 80% |
+| Damage type accuracy | ≥ 85% |
+| Urgent incidents in the top 10 | 9 of 10 |
+| Median location error with GPS | < 50 m |
+| Lost reports in a 500-report replay | 0 |
+
+## Priorities if time runs short
+
+Cut voice notes and landmark-based location ("near the school on Maple") first. Both are "should have" features. Crew routing, text message intake and multiple towns are out of scope for now.
