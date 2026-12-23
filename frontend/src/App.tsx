@@ -1,5 +1,8 @@
-import HealthPage from './pages/HealthPage'
+import { RouterProvider } from 'react-router'
+import { createAppRouter } from './router'
+
+const router = createAppRouter()
 
 export default function App() {
-  return <HealthPage />
+  return <RouterProvider router={router} />
 }

@@ -1,0 +1,95 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: var(--tap-min);
+  padding: 0 var(--space-4);
+  border: var(--border-thin) solid transparent;
+  border-radius: var(--radius-md);
+  font-family: var(--font-family);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  line-height: var(--line-height-heading);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.sizeDefault {
+  min-height: var(--tap-min);
+}
+
+.sizeLg {
+  min-height: var(--control-lg);
+}
+
+.fullWidth {
+  width: 100%;
+}
+
+.icon {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.primary {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.primary:hover {
+  background: var(--color-primary-hover);
+}
+
+.secondary {
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
+  color: var(--color-primary);
+}
+
+.secondary:hover {
+  background: var(--color-selected-bg);
+}
+
+.text,
+.dangerText {
+  padding: 0 var(--space-2);
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.text {
+  color: var(--color-primary);
+}
+
+.text:hover {
+  color: var(--color-primary-hover);
+}
+
+.dangerText {
+  color: var(--color-danger);
+}
+
+/* aria-disabled, never the disabled attribute: the button keeps focus and its hint. */
+.primary[aria-disabled='true'],
+.secondary[aria-disabled='true'] {
+  background: var(--color-disabled-bg);
+  border-color: transparent;
+  color: var(--color-disabled-text);
+  cursor: not-allowed;
+}
+
+.text[aria-disabled='true'],
+.dangerText[aria-disabled='true'] {
+  color: var(--color-disabled-text);
+  cursor: not-allowed;
+}
+
+.button[aria-busy='true'] {
+  cursor: progress;
+}

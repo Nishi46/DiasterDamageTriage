@@ -1,0 +1,136 @@
+/*
+ * Design tokens. Source of truth: .planning/design/system/tokens.md (civic utility).
+ * tokens.test.ts fails if a token there is missing here or has a different value.
+ * Breakpoint tokens are reference values only: CSS variables can't be used in @media,
+ * so media queries write the literal width with a comment naming the token.
+ */
+:root {
+  /* Colors */
+  --color-bg: #f7f6f2;
+  --color-surface: #ffffff;
+  --color-surface-sunken: #efede7;
+  --color-text: #1b1f23;
+  --color-text-secondary: #4a5159;
+  --color-border: #d4d1c8;
+  --color-border-strong: #7c828a;
+  --color-primary: #0b6e69;
+  --color-primary-hover: #085853;
+  --color-on-primary: #ffffff;
+  --color-focus: #0b6e69;
+  --color-focus-on-dark: #ffffff;
+  --color-disabled-bg: #dad7cf;
+  --color-disabled-text: #4a5159;
+  --color-success: #1e6b37;
+  --color-success-bg: #e6f4ea;
+  --color-warning: #7a4f00;
+  --color-warning-bg: #fff4db;
+  --color-danger: #a41f14;
+  --color-danger-bg: #fdecea;
+  --color-emergency: #b42318;
+  --color-on-emergency: #ffffff;
+  --color-backdrop: rgba(27, 31, 35, 0.5);
+
+  /* Priority colors (dispatcher screens) */
+  --color-priority-high: #b42318;
+  --color-priority-medium: #b25e09;
+  --color-priority-low: #3e6e8e;
+  --color-unclassified: #6b7178;
+
+  /* Priority badge tints and map */
+  --color-priority-high-bg: #fdecea;
+  --color-priority-medium-bg: #fff1e0;
+  --color-priority-medium-text: #8a4a07;
+  --color-priority-low-bg: #e8f0f6;
+  --color-priority-low-text: #2f5670;
+  --color-on-priority: #ffffff;
+  --color-selected-bg: #e6f2f1;
+  --opacity-uncertainty: 0.15;
+
+  /* Typography */
+  --font-family: 'Public Sans', system-ui, sans-serif;
+  --line-height-body: 1.5;
+  --line-height-heading: 1.25;
+  --line-height-dense: 1.25;
+  --weight-regular: 400;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --text-xs: 12px;
+  --text-xs-weight: 400;
+  --text-pin: 12px;
+  --text-pin-weight: 700;
+  --text-sm: 14px;
+  --text-sm-weight: 400;
+  --text-base: 16px;
+  --text-base-weight: 400;
+  --text-lg: 18px;
+  --text-lg-weight: 600;
+  --text-xl: 22px;
+  --text-xl-weight: 700;
+  --text-2xl: 28px;
+  --text-2xl-weight: 700;
+
+  /* Spacing (4 px base) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  /* Radius */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  /* Shadows (dispatcher cards, popovers and dialogs only) */
+  --shadow-sm: 0 1px 2px rgba(27, 31, 35, 0.08);
+  --shadow-md: 0 4px 12px rgba(27, 31, 35, 0.12);
+
+  /* Sizing */
+  --tap-min: 44px;
+  --control-lg: 52px;
+  --icon-sm: 16px;
+  --icon-md: 20px;
+  --icon-lg: 32px;
+  --media-thumb: 64px;
+  --media-preview: 160px;
+  --map-sm: 240px;
+  --map-md: 280px;
+  --content-max: 560px;
+  --aside-width: 280px;
+  --panel-width: 420px;
+  --card-width: 360px;
+  --pin-size: 28px;
+  --pin-size-lg: 36px;
+  --header-height: 56px;
+  --row-height: 76px;
+  --outline-selected: 3px;
+  --pin-stroke: 1px;
+  --map-h-mobile: 45vh;
+  --map-h-tablet: 55vh;
+
+  /* Breakpoints (reference only; write the literal value in @media) */
+  --bp-card-float: 1280px;
+  --bp-tablet: 768px;
+  --bp-wide: 1100px;
+
+  /* Borders and opacities */
+  --border-thin: 1px;
+  --border-thick: 2px;
+  --rule-notice: 4px;
+  --opacity-locked: 0.6;
+
+  /* Motion */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-pan: 300ms;
+  --duration-highlight: 1s;
+  --duration-pulse: 1.5s;
+  --ease-out: ease-out;
+
+  /* The focus ring: 3 px with a 2 px offset */
+  --focus-ring-width: 3px;
+  --focus-ring-offset: 2px;
+}

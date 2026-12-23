@@ -1,0 +1,14 @@
+.page {
+  max-width: calc(var(--content-max) + 2 * var(--space-6));
+  padding: var(--space-6) var(--space-4);
+}
+
+.title {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-2xl);
+  font-weight: var(--text-2xl-weight);
+}
+
+.text {
+  margin: 0 0 var(--space-2);
+}
