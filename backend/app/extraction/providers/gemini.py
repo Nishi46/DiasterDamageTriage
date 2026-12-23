@@ -88,9 +88,12 @@ def _map_transport_error(err: httpx.TransportError, *, model: str) -> ModelUnava
 
 
 class GeminiVisionModel:
-    def __init__(self, models: GenaiModels, *, model: str) -> None:
+    def __init__(self, models: GenaiModels, *, model: str, owner: object | None = None) -> None:
         self._models = models
         self._model = model
+        # The genai client closes its HTTP connection when garbage-collected, and `models` doesn't
+        # keep it alive: hold the client for as long as this adapter is used.
+        self._owner = owner
 
     @property
     def model_name(self) -> str:
@@ -145,9 +148,12 @@ def _reply_text(response: types.GenerateContentResponse) -> str:
 
 
 class GeminiEmbedder:
-    def __init__(self, models: GenaiModels, *, model: str) -> None:
+    def __init__(self, models: GenaiModels, *, model: str, owner: object | None = None) -> None:
         self._models = models
         self._model = model
+        # The genai client closes its HTTP connection when garbage-collected, and `models` doesn't
+        # keep it alive: hold the client for as long as this adapter is used.
+        self._owner = owner
 
     @property
     def model_name(self) -> str:

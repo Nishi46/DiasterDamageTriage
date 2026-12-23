@@ -76,8 +76,8 @@ def build_providers(settings: Settings) -> Providers:
         raise WorkerSettingsError("EXTRACTION_MODE=live needs GEMINI_API_KEY")
     client = make_client(api_key=key.get_secret_value(), timeout_s=settings.model_timeout_s)
     return Providers(
-        vision=GeminiVisionModel(client.models, model=settings.gemini_model),
-        embedder=GeminiEmbedder(client.models, model=settings.gemini_embedding_model),
+        vision=GeminiVisionModel(client.models, model=settings.gemini_model, owner=client),
+        embedder=GeminiEmbedder(client.models, model=settings.gemini_embedding_model, owner=client),
     )
 
 
