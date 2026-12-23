@@ -1,0 +1,83 @@
+.wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  animation: open var(--duration-base) var(--ease-out);
+}
+
+.frame {
+  position: relative;
+  height: var(--map-sm);
+  overflow: hidden;
+  border: var(--border-thin) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-sunken);
+}
+
+.map {
+  position: absolute;
+  inset: 0;
+}
+
+/* The pin's tip sits on the map centre. */
+.pin {
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  width: var(--pin-size-lg);
+  height: auto;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-4);
+  background: var(--color-surface-sunken);
+  text-align: center;
+}
+
+.failed {
+  color: var(--color-text);
+}
+
+.icon {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.help {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+/* MapLibre's zoom buttons at the design's tap size. */
+.map :global(.maplibregl-ctrl-group button) {
+  width: var(--tap-min);
+  height: var(--tap-min);
+}
+
+.map :global(.maplibregl-ctrl-attrib) {
+  font-size: var(--text-xs);
+}
+
+@media (min-width: 768px) {
+  /* --bp-tablet */
+  .frame {
+    height: var(--map-md);
+  }
+}
+
+@keyframes open {
+  from {
+    opacity: 0;
+  }
+}

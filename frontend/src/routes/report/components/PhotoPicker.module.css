@@ -1,0 +1,112 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.label {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--text-lg-weight);
+}
+
+.optional {
+  font-weight: var(--weight-regular);
+  color: var(--color-text-secondary);
+}
+
+/* The whole box is the control: one <label> wrapping the file input. */
+.box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--media-preview);
+  border: var(--border-thin) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.box:focus-within {
+  outline: var(--focus-ring-width) solid var(--color-focus);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.box:hover {
+  border-color: var(--color-text);
+}
+
+.invalid {
+  border: var(--border-thick) solid var(--color-danger);
+}
+
+.locked {
+  cursor: default;
+}
+
+.boxText {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--weight-semibold);
+}
+
+.boxIcon {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.ready {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  animation: fade-in var(--duration-fast) var(--ease-out);
+}
+
+.thumbnail {
+  width: 100%;
+  height: var(--media-preview);
+  object-fit: cover;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+
+.caption {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.danger {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-danger);
+}
+
+.inlineIcon {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin-top: calc((var(--text-base) * var(--line-height-body) - var(--icon-sm)) / 2);
+}
+
+.hint {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}

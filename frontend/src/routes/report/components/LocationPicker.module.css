@@ -1,0 +1,59 @@
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.label {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--text-lg-weight);
+}
+
+.label:focus {
+  outline: none;
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.hint {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.locating {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--tap-min);
+}
+
+.line {
+  margin: 0;
+}
+
+.mapLoading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--map-sm);
+  margin: 0;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-sunken);
+}
+
+.locked {
+  opacity: var(--opacity-locked);
+}
+
+/* The map can't be aria-disabled, so it ignores input while the report is sending. */
+.locked :global(.maplibregl-map) {
+  pointer-events: none;
+}
