@@ -25,21 +25,28 @@ services:
     command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000"]
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
+    volumes:
+      # Photos (MEDIA_STORE=local). The worker mounts the same volume to read them.
+      - media:/app/media
     depends_on:
       db:
         condition: service_healthy
 
-  # The stub worker fails every job it has no handler for (NO_HANDLER), which would
-  # permanently fail real reports until Feature 3 adds the extract_report handler.
-  # So it only starts on request: `docker compose --profile stub-worker up -d worker`
-  # (or `make up-stub-worker`).
+  # The extraction worker. Live mode needs GEMINI_API_KEY (put it in .env); without it the
+  # worker exits with a settings error. EXTRACTION_MODE=replay needs no key.
   worker:
-    profiles: ["stub-worker"]
     image: triage-backend:local
     pull_policy: never
+    env_file:
+      - path: .env
+        required: false
     environment:
       DATABASE_URL: postgresql+psycopg://triage:triage@db:5432/triage # local development only
     command: ["python", "-m", "app.worker.main"]
+    volumes:
+      - media:/app/media
+    # A few retries ride out a database restart; a settings error stops after three.
+    restart: on-failure:3
     depends_on:
       db:
         condition: service_healthy
@@ -49,3 +56,4 @@ services:
 
 volumes:
   pgdata:
+  media:

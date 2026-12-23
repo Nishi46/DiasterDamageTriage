@@ -24,3 +24,6 @@ frontend/dist/
 
 # Local data
 pgdata/
+
+# Uploaded photos from local development (MEDIA_STORE=local)
+backend/media/
