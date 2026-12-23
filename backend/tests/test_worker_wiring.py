@@ -1,3 +1,4 @@
+import gc
 from typing import Any
 
 import pytest
@@ -35,6 +36,21 @@ def test_live_mode_builds_the_gemini_adapters() -> None:
     assert providers.vision.model_name == "gemini-2.5-flash"
     assert isinstance(providers.embedder, GeminiEmbedder)
     assert providers.embedder.model_name == "gemini-embedding-001"
+
+
+def test_live_mode_keeps_the_gemini_client_open() -> None:
+    # The adapters hold only client.models; if nothing holds the client, garbage collection
+    # closes its HTTP connection and every model call fails with "client has been closed".
+    # Keep only the adapters, as the worker does once it is built.
+    providers = wiring.build_providers(_settings(gemini_api_key="k"))
+    vision, embedder = providers.vision, providers.embedder
+    del providers
+    gc.collect()
+
+    for adapter in (vision, embedder):
+        assert isinstance(adapter, GeminiVisionModel | GeminiEmbedder)
+        http = adapter._models._api_client._httpx_client  # type: ignore[attr-defined]
+        assert not http.is_closed
 
 
 def test_live_mode_without_a_key_fails_clearly() -> None:
