@@ -1,0 +1,18 @@
+{
+  "candidates": [
+    {
+      "content": {
+        "parts": [
+          {
+            "text": "{\"damage_type\": \"fallen_tree\", \"severity\": \"high\", \"hazards\": {\"road_blocked\": true, \"live_wire\": false, \"structure_hit\": false, \"vehicle_involved\": false, \"water_depth\": \"none\"}, \"summary\": \"Large oak across both lanes of Maple St near the school.\", \"location_hint\": \"near the school on Maple\", \"people_in_danger\": false, \"confidence\": 0.86}"
+          }
+        ],
+        "role": "model"
+      },
+      "finishReason": "STOP",
+      "index": 0
+    }
+  ],
+  "usageMetadata": {"promptTokenCount": 1290, "candidatesTokenCount": 92, "totalTokenCount": 1382},
+  "modelVersion": "gemini-2.5-flash"
+}
