@@ -1,14 +1,32 @@
 import os
 import socket
+from enum import StrEnum
 from functools import lru_cache
-from typing import Self
+from pathlib import Path
+from typing import Annotated, Any, Self
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, PositiveFloat, PositiveInt, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import (
+    Field,
+    PositiveFloat,
+    PositiveInt,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from app.domain.enums import EmbeddingProvider, ExtractionMode
+from app.domain.geo import BBox, LonLat
 
 
 def _default_worker_id() -> str:
     return f"{socket.gethostname()}-{os.getpid()}"
+
+
+class MediaStoreKind(StrEnum):
+    LOCAL = "local"
+    SUPABASE = "supabase"
 
 
 class Settings(BaseSettings):
@@ -24,7 +42,88 @@ class Settings(BaseSettings):
     queue_poll_interval_s: PositiveFloat = 1
     worker_id: str = Field(default_factory=_default_worker_id, min_length=1)
     worker_topic: str = Field(default="extract_report", min_length=1)
-    worker_batch_size: PositiveInt = 1
+
+    # Dispatcher login (Feature 4). No defaults for the two secrets: when either is unset,
+    # login is disabled rather than running with a guessable value.
+    dispatcher_password: SecretStr | None = None
+    session_secret: SecretStr | None = Field(default=None, min_length=32)
+    session_ttl_h: PositiveInt = 12
+    login_rate_limit_per_min: PositiveInt = 5
+    cookie_secure: bool = False
+    map_max_incidents: PositiveInt = 2000
+
+    # Extraction worker (Feature 3). The key is optional here so the API process can start
+    # without it; check_worker_settings() enforces it when the worker starts.
+    extraction_mode: ExtractionMode = ExtractionMode.LIVE
+    prompt_version: str = Field(default="v1", min_length=1)
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = Field(default="gemini-2.5-flash", min_length=1)
+    gemini_embedding_model: str = Field(default="gemini-embedding-001", min_length=1)
+    model_timeout_s: PositiveFloat = 30
+    embedding_provider: EmbeddingProvider = EmbeddingProvider.GEMINI
+    worker_concurrency: PositiveInt = 2
+
+    # Report intake (Feature 2). Town defaults are Pleasanton (contracts D1). The comma lists
+    # use NoDecode, because pydantic-settings would otherwise expect JSON.
+    town_name: str = Field(default="Pleasanton", min_length=1)
+    town_bbox: Annotated[BBox, NoDecode] = BBox(
+        min_lon=-121.95, min_lat=37.61, max_lon=-121.80, max_lat=37.71
+    )
+    town_center: Annotated[LonLat, NoDecode] = LonLat(lon=-121.8747, lat=37.6624)
+    town_tz: str = "America/Los_Angeles"
+    intake_good_accuracy_m: PositiveFloat = 100
+    manual_pin_accuracy_m: PositiveFloat = 30
+    exif_max_age_h: PositiveFloat = 48
+    exif_assumed_accuracy_m: PositiveFloat = 50
+    intake_rate_limit_per_min: PositiveInt = 10
+    intake_status_rate_limit_per_min: PositiveInt = 30
+    max_photo_bytes: PositiveInt = 10_485_760
+    max_photo_pixels: PositiveInt = 40_000_000
+    photo_max_concurrent_decodes: PositiveInt = 2
+    photo_max_side_px: PositiveInt = 1600
+    photo_jpeg_quality: int = Field(default=85, ge=1, le=100)
+    media_store: MediaStoreKind = MediaStoreKind.LOCAL
+    media_local_dir: Path = Path("./media")
+    media_public_base_url: str = Field(default="/media", min_length=1)
+    supabase_url: str | None = None
+    supabase_service_key: SecretStr | None = None
+    supabase_bucket: str | None = None
+    # Unset (or empty) means no passcode / no simulator rights.
+    intake_passcode: SecretStr | None = None
+    simulator_token: SecretStr | None = None
+    voice_enabled: bool = False
+
+    @field_validator("town_bbox", mode="before")
+    @classmethod
+    def _parse_town_bbox(cls, value: Any) -> Any:
+        return BBox.parse(value) if isinstance(value, str) else value
+
+    @field_validator("town_center", mode="before")
+    @classmethod
+    def _parse_town_center(cls, value: Any) -> Any:
+        return LonLat.parse(value) if isinstance(value, str) else value
+
+    @field_validator("town_tz")
+    @classmethod
+    def _known_time_zone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as err:
+            raise ValueError(f"Unknown time zone {value!r}") from err
+        return value
+
+    @field_validator(
+        "intake_passcode",
+        "simulator_token",
+        "supabase_service_key",
+        "dispatcher_password",
+        mode="before",
+    )
+    @classmethod
+    def _blank_secret_is_unset(cls, value: Any) -> Any:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @model_validator(mode="after")
     def _backoff_cap_not_below_base(self) -> Self:
@@ -33,6 +132,52 @@ class Settings(BaseSettings):
                 "queue_backoff_max_s must be greater than or equal to queue_backoff_base_s"
             )
         return self
+
+    @model_validator(mode="after")
+    def _town_center_inside_bbox(self) -> Self:
+        if not self.town_bbox.contains(self.town_center):
+            raise ValueError("town_center must be inside town_bbox")
+        return self
+
+    @model_validator(mode="after")
+    def _supabase_store_is_configured(self) -> Self:
+        if self.media_store is MediaStoreKind.SUPABASE and not (
+            self.supabase_url and self.supabase_service_key and self.supabase_bucket
+        ):
+            raise ValueError(
+                "MEDIA_STORE=supabase needs supabase_url, supabase_service_key and supabase_bucket"
+            )
+        return self
+
+    @property
+    def embedding_model(self) -> str:
+        """The name stored in `report_extractions.embedding_model` and used in cache keys."""
+        if self.embedding_provider is EmbeddingProvider.GEMINI:
+            return self.gemini_embedding_model
+        raise WorkerSettingsError(
+            f"EMBEDDING_PROVIDER={self.embedding_provider} has no embedder yet"
+        )
+
+
+class WorkerSettingsError(ValueError):
+    """A setting combination the extraction worker can't run with."""
+
+
+def check_worker_settings(settings: Settings) -> None:
+    """Fail fast at worker start, naming the setting to fix."""
+    if settings.embedding_provider is not EmbeddingProvider.GEMINI:
+        raise WorkerSettingsError(
+            f"EMBEDDING_PROVIDER={settings.embedding_provider} is not supported yet: "
+            "the Ollama adapter arrives in week 2. Use EMBEDDING_PROVIDER=gemini."
+        )
+    if settings.extraction_mode is ExtractionMode.REPLAY:
+        return
+    key = settings.gemini_api_key
+    if key is None or not key.get_secret_value().strip():
+        raise WorkerSettingsError(
+            "EXTRACTION_MODE=live needs GEMINI_API_KEY (get a free key in Google AI Studio), "
+            "or set EXTRACTION_MODE=replay to use cached extractions only."
+        )
 
 
 @lru_cache

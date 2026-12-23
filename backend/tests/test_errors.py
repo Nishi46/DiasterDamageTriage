@@ -113,3 +113,23 @@ def test_unhandled_exception_returns_internal_error_shape() -> None:
     error = _assert_error_shape(response.json(), HTTPStatus.INTERNAL_SERVER_ERROR)
     assert error["code"] == "INTERNAL_ERROR"
     assert "secret internal detail" not in str(error["message"])
+
+
+def test_api_error_headers_are_copied_onto_the_response() -> None:
+    app = create_app()
+
+    @app.get("/api/v1/_test/limited")
+    def limited() -> None:
+        raise ApiError(
+            code="RATE_LIMITED",
+            message="Too many reports.",
+            status=HTTPStatus.TOO_MANY_REQUESTS,
+            headers={"Retry-After": "12"},
+        )
+
+    response = TestClient(app).get("/api/v1/_test/limited")
+
+    assert response.status_code == 429
+    assert response.headers["retry-after"] == "12"
+    error = _assert_error_shape(response.json(), 429)
+    assert error["code"] == "RATE_LIMITED"

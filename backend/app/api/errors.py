@@ -5,7 +5,7 @@ need to read `error.message` (and `error.details` for field-level problems).
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from http import HTTPStatus
 from typing import Any
 
@@ -51,12 +51,15 @@ class ApiError(Exception):
         message: str,
         status: HTTPStatus,
         details: Sequence[ErrorDetail] = (),
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.status = status
         self.details = list(details)
+        # For example Retry-After on a 429.
+        self.headers = dict(headers or {})
 
 
 def error_response(
@@ -84,9 +87,11 @@ def _field_name(location: Sequence[Any]) -> str:
 
 async def _handle_api_error(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, ApiError)
-    return error_response(
+    response = error_response(
         code=exc.code, message=exc.message, status=exc.status, details=exc.details
     )
+    response.headers.update(exc.headers)
+    return response
 
 
 async def _handle_http_exception(_: Request, exc: Exception) -> JSONResponse:
