@@ -217,3 +217,15 @@ See `_shared-contracts.md` → *Cross-spec resolutions*. Where this spec says ot
 The user accepted the defaults. See `_shared-contracts.md` → *User decisions*.
 
 - D5: `INTAKE_PASSCODE` set in hosted settings; voice off; a GitHub Actions job keeps Supabase awake every 3 days; the 'Replay storm' button is enabled.
+
+---
+
+## Carried over from the Feature 1 security review (2026-12-22)
+
+These must be handled before the hosted demo goes live:
+
+- **The public `/api/v1/health` endpoint shows too much (MEDIUM).** It returns exact extension versions and queue counts for each status, and each call runs a `GROUP BY`. The public route should return only `{status}` for Render's health check; the details move behind the dispatcher session.
+- **Least-privilege database role (MEDIUM).** Migrations run as the owner role. The API and worker connect as a role that can only read and write the app's tables, not as a superuser.
+- **`DATABASE_URL` must be required in production (LOW).** Fail at startup instead of falling back to the development credentials, for example when `APP_ENV=production`.
+- **Decide deliberately whether `/docs`, `/redoc` and `/openapi.json` stay public (LOW).**
+- **Pin base images to digests, or let Dependabot bump them (LOW):** `python:3.12-slim`, `uv`, `postgres:16`.

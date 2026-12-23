@@ -10,6 +10,7 @@
   - Every change uses `POST`, for example `POST /api/v1/incident/split`. `PUT`, `PATCH` and `DELETE` are never used.
   - List responses: `{ "items": [...], "total": n, "offset": n, "limit": n, "has_more": bool }`.
 - Errors: `{ "error": { "code": "SNAKE_CASE_CODE", "message": "human readable", "status": 400, "details": [{"field": "...", "message": "..."}] } }`
+- Request validation failures return **422** with code `VALIDATION_ERROR` (FastAPI's default); 400 is for well-formed requests the business rules reject.
 - Layers: routers stay thin and call services or managers; database access lives in repository modules. Routers never touch the database directly.
 
 ## Auth
