@@ -86,6 +86,7 @@ class ReportExtraction(Base):
     error: Mapped[str | None] = mapped_column(Text)
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     source_extraction_id: Mapped[uuid.UUID | None] = mapped_column(UUID)
+    gemini_calls: Mapped[int] = mapped_column(Integer, server_default=sql_text("0"))
     created_at: Mapped[datetime] = mapped_column(TIMESTAMPTZ, server_default=NOW)
 
     __table_args__ = (
@@ -103,11 +104,26 @@ class ReportExtraction(Base):
             "embedding IS NULL OR embedding_model IS NOT NULL",
             name="ck_report_extractions_embedding_model",
         ),
+        CheckConstraint("gemini_calls >= 0", name="ck_report_extractions_gemini_calls"),
         Index("idx_report_extractions_report_id", "report_id", sql_text("created_at DESC")),
         Index(
             "idx_report_extractions_embedding",
             "embedding",
             postgresql_using="hnsw",
             postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+        Index(
+            "idx_report_extractions_succeeded_unique",
+            "report_id",
+            "prompt_version",
+            "embedding_model",
+            unique=True,
+            postgresql_nulls_not_distinct=True,
+            postgresql_where=sql_text("status = 'succeeded'"),
+        ),
+        Index(
+            "idx_report_extractions_gemini_calls",
+            "created_at",
+            postgresql_where=sql_text("gemini_calls > 0"),
         ),
     )

@@ -1,0 +1,9 @@
+{
+  "promptFeedback": {
+    "blockReason": "SAFETY",
+    "safetyRatings": [
+      {"category": "HARM_CATEGORY_HARASSMENT", "probability": "HIGH", "blocked": true}
+    ]
+  },
+  "modelVersion": "gemini-2.5-flash"
+}

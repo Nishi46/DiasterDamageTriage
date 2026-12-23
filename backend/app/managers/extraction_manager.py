@@ -1,0 +1,359 @@
+"""Runs the extraction graph for one report and owns its transactions.
+
+Reads happen in short sessions; no transaction stays open across a model call. The
+writes are two transactions, and a run does at most one of them:
+- `persist_and_place`: the succeeded extraction plus its incident placement, committed
+  together, so a report is never extracted without being placed (or placed twice);
+- `fail_attempt`: the failed row, plus an unclassified placement on the final attempt.
+
+The manager never touches the queue. It returns an `ExtractionResult`, and the worker's
+handler turns that into exactly one queue call.
+"""
+
+import logging
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.config import Settings
+from app.db.errors import is_unique_violation
+from app.domain.enums import ExtractionErrorCode, ExtractionMode, ExtractionPauseReason
+from app.domain.extraction_records import (
+    NO_MODEL,
+    NewFailedExtraction,
+    NewSucceededExtraction,
+)
+from app.domain.placement import IncidentPipeline
+from app.extraction.graph import ExtractionGraph, ExtractionState, build_graph
+from app.extraction.inputs import PhotoUnreadable, ReportInputLoader
+from app.extraction.prompts import Prompt, render
+from app.extraction.providers.base import EMBEDDING_DIMENSIONS, Embedder, EmbeddingFailed
+from app.extraction.structured import ExtractionFailed, StructuredExtractor
+from app.repositories.extraction_repository import ExtractionRepository
+from app.repositories.incident_repository import IncidentRepository
+
+logger = logging.getLogger(__name__)
+
+# The two unique indexes a concurrent run of the same report trips. Only these mean
+# "another run won"; any other integrity error is a real failure and is re-raised.
+SUCCEEDED_EXTRACTION_UNIQUE_INDEX = "idx_report_extractions_succeeded_unique"
+ACTIVE_LINK_UNIQUE_INDEX = "idx_incident_reports_report_id_unique"
+
+
+def _lost_race(err: IntegrityError) -> bool:
+    return is_unique_violation(err, SUCCEEDED_EXTRACTION_UNIQUE_INDEX, ACTIVE_LINK_UNIQUE_INDEX)
+
+
+class ExtractionOutcome(StrEnum):
+    SUCCEEDED = "succeeded"
+    ALREADY_DONE = "already_done"
+    SKIPPED_DELETED = "skipped_deleted"
+    FAILED = "failed"
+    DEFERRED = "deferred"
+    LEASE_LOST = "lease_lost"
+
+
+@dataclass(frozen=True, slots=True)
+class ExtractionResult:
+    outcome: ExtractionOutcome
+    extraction_id: uuid.UUID | None = None
+    incident_id: uuid.UUID | None = None
+    error_code: ExtractionErrorCode | None = None
+    error_message: str | None = None
+    deferred_until: datetime | None = None
+    pause_reason: ExtractionPauseReason | None = None
+
+    @property
+    def queue_error(self) -> str:
+        """The `last_error` text for a failed attempt: "<CODE>: <message>"."""
+        return f"{self.error_code}: {self.error_message}"
+
+
+def _finished(outcome: ExtractionOutcome, **fields: Any) -> dict[str, Any]:
+    return {"finished": True, "outcome": outcome, **fields}
+
+
+class ExtractionManager:
+    def __init__(
+        self,
+        *,
+        session_factory: sessionmaker[Session],
+        settings: Settings,
+        prompt: Prompt,
+        extractor: StructuredExtractor,
+        embedder: Embedder,
+        inputs: ReportInputLoader,
+        pipeline: IncidentPipeline,
+    ) -> None:
+        if embedder.model_name != settings.embedding_model:
+            raise ValueError(
+                f"Embedder {embedder.model_name!r} doesn't match EMBEDDING_PROVIDER's model "
+                f"{settings.embedding_model!r}"
+            )
+        self._session_factory = session_factory
+        self._settings = settings
+        self._prompt = prompt
+        self._extractor = extractor
+        self._embedder = embedder
+        self._inputs = inputs
+        self._pipeline = pipeline
+        self._graph: ExtractionGraph = build_graph(self)
+
+    def process(
+        self,
+        report_id: uuid.UUID,
+        *,
+        attempt: int,
+        max_attempts: int,
+        lease_lost: threading.Event,
+    ) -> ExtractionResult:
+        state = self._graph.invoke(
+            {
+                "report_id": report_id,
+                "attempt": attempt,
+                "max_attempts": max_attempts,
+                "lease_lost": lease_lost,
+                "started_at": time.monotonic(),
+            }
+        )
+        failure = state.get("failure")
+        return ExtractionResult(
+            outcome=ExtractionOutcome(state["outcome"]),
+            extraction_id=state.get("extraction_id"),
+            incident_id=state.get("incident_id"),
+            error_code=state.get("error_code") or (failure.code if failure else None),
+            error_message=state.get("error_message") or (failure.message if failure else None),
+            deferred_until=state.get("deferred_until"),
+            pause_reason=state.get("pause_reason"),
+        )
+
+    def place_unclassified(self, report_id: uuid.UUID) -> uuid.UUID | None:
+        """Places the report with no extraction, unless it is already placed.
+
+        The worker calls this when a run crashes (or its payload is unreadable) on the final
+        attempt, so the report still reaches the dispatcher. Returns the report's incident,
+        or None when the report is missing or deleted.
+        """
+        with self._session_factory() as session:
+            report = ExtractionRepository(session).load_report(report_id)
+            if report is None or report.deleted:
+                return None
+            incidents = IncidentRepository(session)
+            existing = incidents.active_incident_for_report(report_id)
+            if existing is not None:
+                return existing
+            try:
+                incident_id = self._pipeline.place_report(session, report_id, None).incident_id
+                session.commit()
+            except IntegrityError as err:
+                session.rollback()
+                if not _lost_race(err):
+                    raise
+                logger.info("Report %s was placed by a concurrent run", report_id)
+                return incidents.active_incident_for_report(report_id)
+        return incident_id
+
+    # Graph nodes. Each takes the state and returns the keys it changes.
+
+    def load_report(self, state: ExtractionState) -> dict[str, Any]:
+        report_id = state["report_id"]
+        with self._session_factory() as session:
+            report = ExtractionRepository(session).load_report(report_id)
+            if report is None:
+                return _finished(
+                    ExtractionOutcome.FAILED,
+                    error_code=ExtractionErrorCode.REPORT_NOT_FOUND,
+                    error_message=f"report {report_id} does not exist",
+                )
+            if report.deleted:
+                return _finished(ExtractionOutcome.SKIPPED_DELETED)
+            placed = IncidentRepository(session).active_incident_for_report(report_id)
+            done = ExtractionRepository(session).succeeded_for_report(
+                report_id, self._settings.prompt_version, self._settings.embedding_model
+            )
+        if placed is not None and done is not None:
+            return _finished(
+                ExtractionOutcome.ALREADY_DONE, extraction_id=done.id, incident_id=placed
+            )
+        return {"report": report}
+
+    def check_cache(self, state: ExtractionState) -> dict[str, Any]:
+        report = state["report"]
+        version, embedding_model = self._settings.prompt_version, self._settings.embedding_model
+        with self._session_factory() as session:
+            repo = ExtractionRepository(session)
+            cached = repo.succeeded_for_report(
+                report.report_id, version, embedding_model
+            ) or repo.succeeded_for_content(report.content_hash, version, embedding_model)
+        if cached is not None:
+            return {"cache_hit": True, "cached": cached}
+        if self._settings.extraction_mode is ExtractionMode.REPLAY:
+            # The JSONL replay cache (Feature 9, task 19) is consulted here once it exists.
+            return self._failure(
+                state,
+                ExtractionErrorCode.REPLAY_CACHE_MISS,
+                f"no cached extraction for content_hash {report.content_hash} "
+                f"(prompt {version}, embeddings {embedding_model})",
+            )
+        return {}
+
+    def copy_cached(self, state: ExtractionState) -> dict[str, Any]:
+        # Nothing to fetch: persist_and_place writes the copy (or reuses the report's own
+        # row) inside its transaction, from `cached`.
+        return {}
+
+    def build_prompt(self, state: ExtractionState) -> dict[str, Any]:
+        try:
+            report_input = self._inputs.load(state["report"])
+        except PhotoUnreadable as err:
+            return self._failure(state, ExtractionErrorCode.PHOTO_UNREADABLE, str(err))
+        return {"report_input": report_input, "request": render(self._prompt, report_input)}
+
+    def call_model(self, state: ExtractionState) -> dict[str, Any]:
+        try:
+            return {"attempt_result": self._extractor.extract(state["request"])}
+        except ExtractionFailed as failure:
+            return {"failed": True, "failure": failure}
+
+    def embed(self, state: ExtractionState) -> dict[str, Any]:
+        attempt = state["attempt_result"]
+        report_input = state["report_input"]
+        text = "\n".join(
+            part
+            for part in (attempt.output.summary, report_input.text, report_input.transcript)
+            if part
+        )
+        code = ExtractionErrorCode.EMBEDDING_FAILED
+        try:
+            embedding = self._embedder.embed(text)
+        except EmbeddingFailed as err:
+            code, message = err.code, err.message
+        else:
+            if len(embedding) == EMBEDDING_DIMENSIONS:
+                return {"embedding": embedding}
+            code = ExtractionErrorCode.EMBEDDING_DIMENSION_MISMATCH
+            message = f"{self._embedder.model_name} returned {len(embedding)} dimensions"
+        return {
+            "failed": True,
+            "failure": ExtractionFailed(
+                code,
+                message,
+                model=attempt.model,
+                gemini_calls=attempt.gemini_calls,
+                latency_ms=self._elapsed_ms(state),
+            ),
+        }
+
+    def persist_and_place(self, state: ExtractionState) -> dict[str, Any]:
+        if state["lease_lost"].is_set():
+            return _finished(ExtractionOutcome.LEASE_LOST)
+        report_id = state["report_id"]
+        with self._session_factory() as session:
+            try:
+                extraction_id = self._insert_succeeded(session, state)
+                placement = self._pipeline.place_report(session, report_id, extraction_id)
+                session.commit()
+            except IntegrityError as err:
+                session.rollback()
+                if not _lost_race(err):
+                    raise
+                # Another run of this report committed first (unique succeeded extraction or
+                # unique active link). Its result stands; this run writes nothing.
+                logger.info("Report %s was extracted by a concurrent run", report_id)
+                return _finished(ExtractionOutcome.ALREADY_DONE)
+        return _finished(
+            ExtractionOutcome.SUCCEEDED,
+            extraction_id=extraction_id,
+            incident_id=placement.incident_id,
+        )
+
+    def fail_attempt(self, state: ExtractionState) -> dict[str, Any]:
+        if state["lease_lost"].is_set():
+            return _finished(ExtractionOutcome.LEASE_LOST)
+        failure = state["failure"]
+        report_id = state["report_id"]
+        final = state["attempt"] >= state["max_attempts"]
+        incident_id = None
+        with self._session_factory() as session:
+            try:
+                ExtractionRepository(session).insert_failed(
+                    NewFailedExtraction(
+                        report_id=report_id,
+                        model=failure.model,
+                        prompt_version=self._settings.prompt_version,
+                        error=f"{failure.code}: {failure.message}",
+                        latency_ms=failure.latency_ms,
+                        gemini_calls=failure.gemini_calls,
+                        raw_output=failure.raw_output,
+                    )
+                )
+                if final:
+                    # The last attempt places the report unclassified, so it never vanishes
+                    # from the dispatcher's view.
+                    incident_id = self._pipeline.place_report(session, report_id, None).incident_id
+                session.commit()
+            except IntegrityError as err:
+                session.rollback()
+                if not _lost_race(err):
+                    raise
+                logger.info("Report %s was placed by a concurrent run", report_id)
+                return _finished(ExtractionOutcome.ALREADY_DONE)
+        return _finished(ExtractionOutcome.FAILED, incident_id=incident_id)
+
+    # Helpers.
+
+    def _insert_succeeded(self, session: Session, state: ExtractionState) -> uuid.UUID:
+        repo = ExtractionRepository(session)
+        report_id = state["report_id"]
+        cached = state.get("cached")
+        if cached is not None:
+            if cached.report_id == report_id:
+                return cached.id
+            return repo.insert_succeeded(
+                NewSucceededExtraction(
+                    report_id=report_id,
+                    model=cached.model,
+                    prompt_version=cached.prompt_version,
+                    output=cached.output,
+                    embedding=cached.embedding,
+                    embedding_model=cached.embedding_model,
+                    latency_ms=cached.latency_ms,
+                    gemini_calls=0,
+                    source_extraction_id=cached.root_id,
+                )
+            )
+        attempt = state["attempt_result"]
+        return repo.insert_succeeded(
+            NewSucceededExtraction(
+                report_id=report_id,
+                model=attempt.model,
+                prompt_version=self._settings.prompt_version,
+                output=attempt.output,
+                embedding=state["embedding"],
+                embedding_model=self._embedder.model_name,
+                latency_ms=attempt.latency_ms,
+                gemini_calls=attempt.gemini_calls,
+            )
+        )
+
+    def _failure(
+        self, state: ExtractionState, code: ExtractionErrorCode, message: str
+    ) -> dict[str, Any]:
+        """A failure before any model call: no model, no Gemini calls."""
+        return {
+            "failed": True,
+            "failure": ExtractionFailed(
+                code, message, model=NO_MODEL, gemini_calls=0, latency_ms=self._elapsed_ms(state)
+            ),
+        }
+
+    @staticmethod
+    def _elapsed_ms(state: ExtractionState) -> int:
+        return round((time.monotonic() - state["started_at"]) * 1000)

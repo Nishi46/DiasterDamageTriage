@@ -140,7 +140,7 @@ def test_round_trip_upgrade_downgrade_upgrade(scratch_database_url: str) -> None
     assert after_upgrade["views"] == {"report_effective_locations"}
     assert after_upgrade["extensions"] == set(REQUIRED_EXTENSIONS)
     assert after_upgrade["functions"] == {"update_updated_at"}
-    assert after_upgrade["versions"] == {"0004"}
+    assert after_upgrade["versions"] == {"0005"}
 
     command.downgrade(config, "base")
     assert _schema_snapshot(scratch_database_url) == {

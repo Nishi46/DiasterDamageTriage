@@ -66,3 +66,39 @@ class JobStatus(StrEnum):
     PROCESSING = "processing"
     DONE = "done"
     FAILED = "failed"
+
+
+class ExtractionMode(StrEnum):
+    LIVE = "live"
+    REPLAY = "replay"
+
+
+class EmbeddingProvider(StrEnum):
+    GEMINI = "gemini"
+    OLLAMA = "ollama"
+
+
+class WaterDepth(StrEnum):
+    NONE = "none"
+    SHALLOW = "shallow"
+    DEEP = "deep"
+
+
+class ExtractionPauseReason(StrEnum):
+    DAILY_BUDGET = "daily_budget"
+    RATE_LIMIT = "rate_limit"
+
+
+class ExtractionErrorCode(StrEnum):
+    """Prefix of `queue_jobs.last_error` and `report_extractions.error` for a failed attempt."""
+
+    INVALID_PAYLOAD = "INVALID_PAYLOAD"
+    REPORT_NOT_FOUND = "REPORT_NOT_FOUND"
+    PHOTO_UNREADABLE = "PHOTO_UNREADABLE"
+    REPLAY_CACHE_MISS = "REPLAY_CACHE_MISS"
+    NO_MODEL_AVAILABLE = "NO_MODEL_AVAILABLE"
+    MODEL_REQUEST_REJECTED = "MODEL_REQUEST_REJECTED"
+    SAFETY_BLOCKED = "SAFETY_BLOCKED"
+    INVALID_OUTPUT = "INVALID_OUTPUT"
+    EMBEDDING_FAILED = "EMBEDDING_FAILED"
+    EMBEDDING_DIMENSION_MISMATCH = "EMBEDDING_DIMENSION_MISMATCH"

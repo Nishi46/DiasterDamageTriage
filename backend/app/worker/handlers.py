@@ -1,0 +1,137 @@
+"""Queue job handlers. Each maps one job to exactly one queue call (or none, when the lease
+was lost and another worker owns the job)."""
+
+import logging
+import threading
+import uuid
+from typing import Protocol
+
+from app.domain.enums import ExtractionErrorCode
+from app.managers.extraction_manager import ExtractionOutcome, ExtractionResult
+from app.queue.base import Job, Queue
+
+logger = logging.getLogger(__name__)
+
+_COMPLETED = frozenset(
+    {
+        ExtractionOutcome.SUCCEEDED,
+        ExtractionOutcome.ALREADY_DONE,
+        ExtractionOutcome.SKIPPED_DELETED,
+    }
+)
+
+
+class ReportProcessor(Protocol):
+    def process(
+        self,
+        report_id: uuid.UUID,
+        *,
+        attempt: int,
+        max_attempts: int,
+        lease_lost: threading.Event,
+    ) -> ExtractionResult: ...
+
+    def place_unclassified(self, report_id: uuid.UUID) -> uuid.UUID | None: ...
+
+
+class InvalidPayload(ValueError):
+    pass
+
+
+def parse_report_id(payload: object) -> uuid.UUID:
+    """The payload is exactly {"report_id": "<uuid>"} (contracts R12)."""
+    if not isinstance(payload, dict) or set(payload) != {"report_id"}:
+        raise InvalidPayload(f'expected exactly {{"report_id": "<uuid>"}}, got {payload!r}')
+    raw = payload["report_id"]
+    if not isinstance(raw, str):
+        raise InvalidPayload(f"report_id must be a UUID string, got {raw!r}")
+    try:
+        return uuid.UUID(raw)
+    except ValueError as err:
+        raise InvalidPayload(f"report_id is not a UUID: {raw!r}") from err
+
+
+def readable_report_id(payload: object) -> uuid.UUID | None:
+    """The report ID in a payload that is otherwise invalid, if one can be read."""
+    if not isinstance(payload, dict):
+        return None
+    raw = payload.get("report_id")
+    if not isinstance(raw, str):
+        return None
+    try:
+        return uuid.UUID(raw)
+    except ValueError:
+        return None
+
+
+class ExtractReportHandler:
+    def __init__(self, manager: ReportProcessor, queue: Queue, *, worker_id: str) -> None:
+        self._manager = manager
+        self._queue = queue
+        self._worker_id = worker_id
+
+    def handle(self, job: Job) -> None:
+        try:
+            report_id = parse_report_id(job.payload)
+        except InvalidPayload as err:
+            readable = readable_report_id(job.payload)
+            if readable is not None:
+                self._place_if_final(job, readable)
+            self._fail(job, f"{ExtractionErrorCode.INVALID_PAYLOAD}: {err}")
+            return
+        # Week 1 has no lease heartbeat (LeaseKeeper arrives in week 2), so the lease is
+        # never reported lost; one model call fits inside the default 60 s lease.
+        lease_lost = threading.Event()
+        try:
+            result = self._manager.process(
+                report_id,
+                attempt=job.attempts,
+                max_attempts=job.max_attempts,
+                lease_lost=lease_lost,
+            )
+        except Exception as err:
+            logger.exception("Job %s (report %s) crashed", job.id, report_id)
+            self._place_if_final(job, report_id)
+            self._fail(job, f"{type(err).__name__}: {err}")
+            return
+        self._finish(job, report_id, result)
+
+    def _finish(self, job: Job, report_id: uuid.UUID, result: ExtractionResult) -> None:
+        if result.outcome in _COMPLETED:
+            logger.info("Job %s (report %s): %s", job.id, report_id, result.outcome)
+            self._queue.complete(job.id, self._worker_id)
+        elif result.outcome is ExtractionOutcome.FAILED:
+            logger.warning(
+                "Job %s (report %s) attempt %d of %d failed: %s",
+                job.id,
+                report_id,
+                job.attempts,
+                job.max_attempts,
+                result.queue_error,
+            )
+            self._fail(job, result.queue_error)
+        elif result.outcome is ExtractionOutcome.LEASE_LOST:
+            logger.warning("Job %s lost its lease; another worker owns it now", job.id)
+        else:
+            # DEFERRED needs Queue.defer, which arrives with the budget guard in week 2.
+            self._fail(job, f"DEFERRED until {result.deferred_until}: queue has no defer yet")
+
+    def _place_if_final(self, job: Job, report_id: uuid.UUID) -> None:
+        """On the last attempt, place the report unclassified so it never vanishes."""
+        if job.attempts < job.max_attempts:
+            return
+        try:
+            incident_id = self._manager.place_unclassified(report_id)
+        except Exception:
+            # The job still fails below; the error is logged, never swallowed.
+            logger.exception("Job %s: could not place report %s unclassified", job.id, report_id)
+            return
+        logger.warning(
+            "Job %s: final attempt crashed; report %s placed unclassified in incident %s",
+            job.id,
+            report_id,
+            incident_id,
+        )
+
+    def _fail(self, job: Job, error: str) -> None:
+        self._queue.fail(job.id, self._worker_id, error)
