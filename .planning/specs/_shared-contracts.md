@@ -118,7 +118,7 @@ Feature 2 accepts the `X-Simulator-Token` header (setting `SIMULATOR_TOKEN`). Wh
 Without the token, `source` is always `resident`.
 
 ### R7. The map shows an "extraction paused" banner
-When the Gemini budget guard is postponing jobs (Feature 3, Feature 11), `queue.stats` in the SSE stream includes `extraction_paused: true` and a reason, and `/dispatch` shows a banner. Owner: Feature 4.
+When the Gemini budget guard is postponing jobs (Feature 3, Feature 11), `queue.stats` in the SSE stream includes `extraction_paused: true`, a `reason`, and optionally `resumes_at` (ISO 8601 UTC, when the guard expects to resume), and `/dispatch` shows a banner. Owner: Feature 4.
 
 ### R8. Schema changes moved into Feature 1
 To avoid migrations on tables that never change, these columns are part of Feature 1's first migration:
@@ -148,11 +148,24 @@ Every screen uses the civic-utility tokens in `.planning/design/system/tokens.md
 - `POST /api/v1/reports` with a missing or wrong code returns `401 PASSCODE_INVALID` before any photo is read. The client keeps the report in IndexedDB and asks for the code again.
 - Comparison uses `hmac.compare_digest`. The simulator token (R6) skips the passcode.
 
+### R12. Cross-plan agreements (2026-12-22, from the Feature 2–4 plans)
+- **Extraction job:** topic `extract_report`, `dedupe_key = str(report_id)`, payload exactly `{"report_id": "<uuid>"}`. Photos are read with `MediaStore.get(key)` (raises `MediaNotFound`); the worker mounts the same media volume as the API.
+- **Content hash:** one function, `app/domain/content_hash.py` (Feature 2). Feature 3's replay cache and Feature 9's loader import it; nothing re-implements it.
+- **`raw_output`** on `report_extractions` is exactly the extraction output object, so `raw_output->>'people_in_danger'` and `->>'summary'` work at the top level.
+- **Priority before Feature 6 is NULL** with `priority_reasons = []`, never 0. NULL means "Not ranked yet".
+- **Extraction pause** lives in the database: table `system_flags`, key `extraction_pause` (Feature 3, migration 0006), read through `ExtractionPauseRepository(session).current()`. It's set only when jobs are actually postponed (budget exhausted and no fallback model reachable), it expires on its own at `resumes_at`, and `reason` is a code (`daily_budget` | `rate_limit`) that the client maps to copy.
+- **Migrations:** Feature 2 adds none; Feature 3 owns 0005 and 0006; Feature 4 owns 0007.
+- **Rate limiting:** one `RateLimiter` in `backend/app/rate_limit.py` (Feature 2), shared by intake, status polling (its own bucket), the passcode check and dispatcher login.
+
 ---
 
 ## User decisions (2026-12-22, defaults accepted, binding)
 
-- **D1. Town:** the user's own town, so they can take test photos there. **The name is still to be supplied.** Until then the specs use only the `TOWN_*` settings.
+- **D1. Town:** **Pleasanton, California** (the user's own town, so they can take test photos there). Defaults:
+  - `TOWN_NAME=Pleasanton`
+  - `TOWN_CENTER=-121.8747,37.6624` (lon, lat; downtown, Main Street)
+  - `TOWN_BBOX=-121.95,37.61,-121.80,37.71` (min_lon, min_lat, max_lon, max_lat). This is a rough rectangle around the city; check it against the OpenStreetMap city boundary before the hosted demo, and before Feature 13 downloads the town's map data.
+  - The UI never implies the City of Pleasanton runs this (contracts R10 footer).
 - **D2. Labeled dataset:** about 100 reports, mostly the user's own photos, with openly licensed photos only to fill gaps (each listed in `LICENSES.md`).
 - **D3. Local fallback model:** `llama3.2-vision` (about 8 GB of RAM) is accepted.
 - **D4. Approving a work order doesn't close the incident.** The dispatcher closes it separately.
