@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Feature 1 (foundation: schema, Postgres queue, health endpoint, stub worker, frontend skeleton) is built. The source of truth for requirements is `Disaster damage triage project scope.md`. Read it before planning any feature. The plan is in `.planning/epics/disaster-damage-triage.md` (13 features). Each feature's spec is in `.planning/specs/`. `.planning/specs/_shared-contracts.md` is binding for every feature: its *Cross-spec resolutions* section overrides individual specs where they differ (locking order, `received_at`, the `report_effective_locations` view, the replay cache).
+Feature 1 (foundation) is built. Features 2–4 (report intake, extraction worker, dispatcher live map) are being built as a thin week-1 slice: `.planning/plans/week-1-slice.md` says which plan tasks are built now and which wait. The source of truth for requirements is `Disaster damage triage project scope.md`. Read it before planning any feature. The plan is in `.planning/epics/disaster-damage-triage.md` (13 features). Each feature's spec is in `.planning/specs/`. `.planning/specs/_shared-contracts.md` is binding for every feature: its *Cross-spec resolutions* section overrides individual specs where they differ (locking order, `received_at`, the `report_effective_locations` view, the replay cache).
 
 ## Commands
 
@@ -12,8 +12,7 @@ Run from the repo root unless a `cd` is shown. The backend tests need the `db` s
 
 | Task | Command |
 | --- | --- |
-| Start db and api | `make up` (`make down` to stop) |
-| Also start the stub worker | `make up-stub-worker` |
+| Start db, api and the extraction worker | `make up` (`make down` to stop) |
 | Delete the database volume | `make reset` (asks first; `CONFIRM=1` skips the prompt) |
 | Apply migrations | `make migrate` (`cd backend && uv run alembic upgrade head`) |
 | Sample data | `make seed` (idempotent) |
@@ -33,7 +32,10 @@ Run from the repo root unless a `cd` is shown. The backend tests need the `db` s
 - **Migrations are hand-written** in `backend/migrations/versions/` (autogenerate can't express the partial, GIST and HNSW indexes, the trigger or the view). The ORM models in `app/models/` mirror them, and `tests/test_model_drift.py` fails if the two disagree. A schema change means a new migration plus the matching model change.
 - **Migrations never import from `app`.** A migration must not change when app code does, so copy any constant it needs (0001 hard-codes its extension list). `tests/test_migration_imports.py` enforces this.
 - **Managers return their own result types** (dataclasses in `app/domain/` or `app/managers/`), never API schemas. Routers map them to the Pydantic models in `app/api/schemas/` (for example `HealthResponse.from_report`).
-- **The stub worker runs only under the `stub-worker` Compose profile until Feature 3.** It fails every job it has no handler for (`NO_HANDLER`), so `make up` leaves it off; start it with `make up-stub-worker`.
+- **`make up` starts db, api and the extraction worker.** Live extraction needs `GEMINI_API_KEY` in `.env`; `EXTRACTION_MODE=replay` needs no key and never calls a model.
+- **Tests never call model APIs.** They use fake providers, and `pytest-socket` (in `pyproject.toml` addopts) blocks every connection that isn't to localhost.
+- **Shared backend pieces have one owner each:** `app/rate_limit.py` (one `get_rate_limiter()` for every bucket), `app/media/store.py` (`MediaStore`), `app/domain/content_hash.py` (the only content hash; Feature 9 imports it), `app/queue/topics.py`.
+- **Priority is NULL until Feature 6.** The dispatcher screen shows NULL as "Not ranked yet"; never write 0 as a placeholder.
 - **Test database:** tests use `TEST_DATABASE_URL` (default `triage_test`), which `tests/conftest.py` drops, re-creates and migrates once per run and truncates between tests. The run refuses to start unless that database's name ends in `_test` and differs from `DATABASE_URL`'s.
 - **Ports:** the compose database listens on host port **5435**, not 5432. The API is on 8000. Both bind to 127.0.0.1 only.
 
