@@ -67,6 +67,12 @@ This file decides **order only**. It removes nothing from the three plans: each 
 - **Preview card (55):** floating only, at every width, until the sheet (W2) and the docked card (cut tier).
 - **Unranked everywhere:** priority is NULL until Feature 6 (R12), so W1 shows every incident as "Not ranked yet" with the dotted pin. That is the designed state, not a bug.
 
+## Added to week 2 from the week-1 phone test (2026-12-23)
+
+- **Low-confidence placement (D9):** below `EXTRACTION_MIN_CONFIDENCE` (default 0.4), place the report as unclassified. Tests: 0.1 is unclassified, 0.4 and up keep the type, the extraction row is unchanged.
+- **Don't retry a rejected key:** a Gemini 401/403 can't succeed on retry, yet it is retried 5 times and spends free quota. Treat it like a settings error: fail the job at once and log loudly, or pause extraction with a reason the banner can show.
+- **Re-record the Gemini fixtures** from real `gemini-3.5-flash-lite` responses; the current ones are hand-written and name `gemini-2.5-flash`.
+
 ## Build order inside W1
 
 1. **In parallel:** F2 shared frontend foundations (25–38) · F2 backend (1–23) · F3 extraction core (1–4, 6–9, 13) · F4 auth and read API (1–16).
