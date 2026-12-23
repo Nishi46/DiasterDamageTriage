@@ -26,9 +26,9 @@ After a storm, duplicate and vague damage reports hide what a public works crew 
 | # | Feature | Status | Spec | Plan | Depends On |
 |---|---------|--------|------|------|------------|
 | 1 | Foundation and data model | done | [spec](../specs/foundation-and-data-model.md) | [plan](../plans/foundation-and-data-model.md) | — |
-| 2 | Report intake | planned | [spec](../specs/report-intake.md) | [plan](../plans/report-intake.md) | #1 |
-| 3 | Extraction worker | planned | [spec](../specs/extraction-worker.md) | [plan](../plans/extraction-worker.md) | #2 |
-| 4 | Live map and incident list | planned | [spec](../specs/live-map.md) | [plan](../plans/live-map.md) | #3 |
+| 2 | Report intake | building | [spec](../specs/report-intake.md) | [plan](../plans/report-intake.md) | #1 |
+| 3 | Extraction worker | building | [spec](../specs/extraction-worker.md) | [plan](../plans/extraction-worker.md) | #2 |
+| 4 | Live map and incident list | building | [spec](../specs/live-map.md) | [plan](../plans/live-map.md) | #3 |
 | 5 | Merge engine | spec | [spec](../specs/merge-engine.md) | — | #3 |
 | 6 | Priority rules | spec | [spec](../specs/priority-rules.md) | — | #5 |
 | 7 | Incident detail with undo and split | spec | [spec](../specs/incident-detail.md) | — | #4, #6 |

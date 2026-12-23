@@ -229,3 +229,21 @@ These must be handled before the hosted demo goes live:
 - **`DATABASE_URL` must be required in production (LOW).** Fail at startup instead of falling back to the development credentials, for example when `APP_ENV=production`.
 - **Decide deliberately whether `/docs`, `/redoc` and `/openapi.json` stay public (LOW).**
 - **Pin base images to digests, or let Dependabot bump them (LOW):** `python:3.12-slim`, `uv`, `postgres:16`.
+
+---
+
+## Carried over from the week-1 slice security review (2026-12-22)
+
+These must be done before the hosted demo goes live:
+- **Rate limits key on the real client IP (MEDIUM).** Behind Render or Cloudflare, `request.client.host` is the proxy, so one attacker can use up the login limit (5/min) and the intake limit (10/min) for every user. Run uvicorn with `--proxy-headers --forwarded-allow-ips=<Render's proxy range>`, or take the right-most untrusted hop from `X-Forwarded-For` in one shared helper used by auth and intake. **Never** use `--forwarded-allow-ips='*'`: it makes the header spoofable and lets the in-memory limiter's key set grow without bound.
+- **Dev credentials can't reach a hosted copy (MEDIUM).** `.env.example` holds a working `DISPATCHER_PASSWORD` and a valid `SESSION_SECRET`, and the token salt is in the code, so a hosted copy set up from it would let anyone forge a dispatcher cookie. At startup, refuse to run when either value equals the `.env.example` value and `COOKIE_SECURE=true` (or a `DEPLOY_ENV=hosted` flag). Add `COOKIE_SECURE=true` to the Render variable list.
+- **Security headers and API docs (LOW).** Add `X-Content-Type-Options: nosniff`, `frame-ancestors 'none'` / `X-Frame-Options: DENY` and a basic CSP; the dispatcher page mustn't be frameable once approve and reject exist. Turn off `/docs` and `/openapi.json` (`docs_url=None`) or put them behind dispatcher auth.
+- **No Vite dev server through a tunnel for anything but short phone tests (LOW).** The hosted demo serves the built app.
+
+Accepted for the prototype and tracked:
+- **Sessions can't be revoked:** tokens are stateless, so a copied cookie stays valid for 12 h, and changing `DISPATCHER_PASSWORD` doesn't end existing sessions. Optional fix: put a `session_epoch` (or a password hash) in the signed payload.
+- **Prompt injection can inflate the model's hazard flags.** This is a Feature 6 design input: cap the points a single report can earn, weight multi-report incidents, and show when the reasons came from one report.
+
+From the round-2 security review (2026-12-23). These estimates come from buffer sizes and haven't been measured:
+- **Size photo decoding for 512 MB (MEDIUM).** JPEG decodes at reduced scale. PNG, WebP and HEIF still decode at full size, roughly 200–340 MB each at the 40 MP cap. On Render set `PHOTO_MAX_CONCURRENT_DECODES=1` and `MAX_PHOTO_PIXELS=24000000`; 24 MP still covers phone photos. Measure peak memory with one HEIF at the cap before going live.
+- **Bound uploads waiting for a decode (LOW).** Each request holds its photo (up to 10 MiB) in memory before it waits for a decode slot, and before the rate limit runs. Cap concurrent `/reports` requests before `read()`, or run the per-IP rate check before reading the photo.
