@@ -20,7 +20,9 @@ COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app
 
-RUN useradd --system --no-create-home --uid 10001 app
+RUN useradd --system --no-create-home --uid 10001 app \
+    # The media volume copies this directory's owner when first mounted, so the api can write photos.
+    && mkdir -p /app/media && chown app:app /app/media
 USER app
 
 EXPOSE 8000

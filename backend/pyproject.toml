@@ -12,6 +12,15 @@ dependencies = [
     "geoalchemy2>=0.15",
     "pgvector>=0.3",
     "pydantic-settings>=2.4",
+    "pillow>=13.0.0",
+    "pillow-heif>=1.9.0",
+    "python-multipart>=0.0.37",
+    "limits>=5.8.0",
+    "httpx>=0.29.0",
+    "itsdangerous>=2.2.0",
+    "langgraph>=1.3.6",
+    "langsmith>=0.18.2",
+    "google-genai>=3.12.0",
 ]
 
 [dependency-groups]
@@ -20,6 +29,7 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
     "httpx>=0.27",
+    "pytest-socket>=0.8.1",
 ]
 
 [tool.uv]
@@ -44,4 +54,4 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+addopts = "-ra --allow-hosts=127.0.0.1,::1,localhost"
