@@ -57,7 +57,7 @@ class Settings(BaseSettings):
     extraction_mode: ExtractionMode = ExtractionMode.LIVE
     prompt_version: str = Field(default="v1", min_length=1)
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = Field(default="gemini-2.5-flash", min_length=1)
+    gemini_model: str = Field(default="gemini-3.5-flash-lite", min_length=1)
     gemini_embedding_model: str = Field(default="gemini-embedding-001", min_length=1)
     model_timeout_s: PositiveFloat = 30
     embedding_provider: EmbeddingProvider = EmbeddingProvider.GEMINI

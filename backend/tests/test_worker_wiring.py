@@ -33,7 +33,7 @@ def test_live_mode_builds_the_gemini_adapters() -> None:
     providers = wiring.build_providers(_settings(gemini_api_key="k"))
 
     assert isinstance(providers.vision, GeminiVisionModel)
-    assert providers.vision.model_name == "gemini-2.5-flash"
+    assert providers.vision.model_name == "gemini-3.5-flash-lite"
     assert isinstance(providers.embedder, GeminiEmbedder)
     assert providers.embedder.model_name == "gemini-embedding-001"
 

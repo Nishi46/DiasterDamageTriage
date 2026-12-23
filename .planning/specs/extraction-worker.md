@@ -96,7 +96,7 @@ The **mode** (`EXTRACTION_MODE` = `live` | `replay`) is read at startup. In `rep
 
 ## Model calls and fallback
 
-- **Main model:** Gemini (`GEMINI_MODEL`, default `gemini-2.5-flash`), with a timeout of `MODEL_TIMEOUT_S` (default 30).
+- **Main model:** Gemini (`GEMINI_MODEL`, default `gemini-3.5-flash-lite`; `gemini-2.5-flash` is closed to new API keys), with a timeout of `MODEL_TIMEOUT_S` (default 30).
 - **Fallback to Ollama** (`OLLAMA_VISION_MODEL`, default `llama3.2-vision`) for that call when Gemini:
   - returns HTTP 429 or `RESOURCE_EXHAUSTED`,
   - returns HTTP 500, 502, 503 or 504,

@@ -31,7 +31,7 @@ def test_defaults_load(clean_env: pytest.MonkeyPatch) -> None:
     assert settings.extraction_mode is ExtractionMode.LIVE
     assert settings.prompt_version == "v1"
     assert settings.gemini_api_key is None
-    assert settings.gemini_model == "gemini-2.5-flash"
+    assert settings.gemini_model == "gemini-3.5-flash-lite"
     assert settings.gemini_embedding_model == "gemini-embedding-001"
     assert settings.model_timeout_s == 30
     assert settings.embedding_provider is EmbeddingProvider.GEMINI
