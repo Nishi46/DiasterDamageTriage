@@ -27,7 +27,7 @@ If port 5435 is taken, set `DB_HOST_PORT` in `.env` and change the port in `DATA
 ```sh
 make up                       # db, api (runs migrations, then serves on :8000) and the worker
 curl localhost:8000/api/v1/health
-cd frontend && npm run dev    # http://localhost:5173, proxies /api to :8000
+cd frontend && npm run dev    # http://localhost:5174, proxies /api to :8000
 ```
 
 `make down` stops the stack and keeps the data. `make reset` also deletes the database and media volumes; it asks first (`CONFIRM=1 make reset` skips the prompt).
@@ -46,7 +46,7 @@ Run it outside Docker with `cd backend && uv run python -m app.worker.main`. A r
 
 ### The dispatcher screen
 
-Set `DISPATCHER_PASSWORD` and `SESSION_SECRET` (at least 32 characters) in `.env`, then open http://localhost:5173/dispatch and sign in with any display name and that password. Sign-in is off while `DISPATCHER_PASSWORD` is unset. Until Feature 6 ranks incidents, every new incident shows as "Not ranked yet", and the list refreshes every 5 seconds (week 2 replaces this with a live stream).
+Set `DISPATCHER_PASSWORD` and `SESSION_SECRET` (at least 32 characters) in `.env`, then open http://localhost:5174/dispatch and sign in with any display name and that password. Sign-in is off while `DISPATCHER_PASSWORD` is unset. Until Feature 6 ranks incidents, every new incident shows as "Not ranked yet", and the list refreshes every 5 seconds (week 2 replaces this with a live stream).
 
 ### Reporting from a phone
 
@@ -55,7 +55,7 @@ Browsers only share location over HTTPS, so test on a phone through a Cloudflare
 ```sh
 make up
 cd frontend && npm run dev
-cloudflared tunnel --url http://localhost:5173   # prints an https://….trycloudflare.com address
+cloudflared tunnel --url http://localhost:5174   # prints an https://….trycloudflare.com address
 ```
 
 Open that address plus `/report` on the phone, send a photo from somewhere in Pleasanton, then watch it appear on `/dispatch`. Reports from outside the town's bounding box are refused.
