@@ -4,7 +4,38 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-There is no code yet. The source of truth for requirements is `Disaster damage triage project scope.md`. Read it before planning any feature. The plan is in `.planning/epics/disaster-damage-triage.md` (13 features). Each feature's spec is in `.planning/specs/`. `.planning/specs/_shared-contracts.md` is binding for every feature: its *Cross-spec resolutions* section overrides individual specs where they differ (locking order, `received_at`, the `report_effective_locations` view, the replay cache). When build, test or lint tooling is added, record the real commands here (including how to run a single test). Don't guess them.
+Feature 1 (foundation: schema, Postgres queue, health endpoint, stub worker, frontend skeleton) is built. The source of truth for requirements is `Disaster damage triage project scope.md`. Read it before planning any feature. The plan is in `.planning/epics/disaster-damage-triage.md` (13 features). Each feature's spec is in `.planning/specs/`. `.planning/specs/_shared-contracts.md` is binding for every feature: its *Cross-spec resolutions* section overrides individual specs where they differ (locking order, `received_at`, the `report_effective_locations` view, the replay cache).
+
+## Commands
+
+Run from the repo root unless a `cd` is shown. The backend tests need the `db` service running (`docker compose up -d db`).
+
+| Task | Command |
+| --- | --- |
+| Start db and api | `make up` (`make down` to stop) |
+| Also start the stub worker | `make up-stub-worker` |
+| Delete the database volume | `make reset` (asks first; `CONFIRM=1` skips the prompt) |
+| Apply migrations | `make migrate` (`cd backend && uv run alembic upgrade head`) |
+| Sample data | `make seed` (idempotent) |
+| All tests | `make test` |
+| Backend tests | `cd backend && uv run pytest` |
+| One backend test | `cd backend && uv run pytest tests/test_queue_claim.py::test_claim_leases_jobs_to_the_worker` |
+| Frontend tests | `cd frontend && npm test` |
+| One frontend test | `cd frontend && npx vitest run src/lib/api.test.ts -t "<test name>"` |
+| Lint | `make lint` (ruff check, ruff format --check, mypy strict, eslint, `npm run build`) |
+| Format | `make fmt` |
+| Frontend dev server | `cd frontend && npm run dev` (proxies `/api` to `localhost:8000`) |
+| Worker by hand | `cd backend && uv run python -m app.worker.main` |
+
+## Code layout
+
+- **Backend layering:** router (`app/api/routers/`) → manager (`app/managers/`) → repository (`app/repositories/`) or queue (`app/queue/`). Routers stay thin; FastAPI wiring lives in `app/api/deps.py`. Pipeline code depends on the `Queue` protocol in `app/queue/base.py`, never on `PostgresQueue` directly.
+- **Migrations are hand-written** in `backend/migrations/versions/` (autogenerate can't express the partial, GIST and HNSW indexes, the trigger or the view). The ORM models in `app/models/` mirror them, and `tests/test_model_drift.py` fails if the two disagree. A schema change means a new migration plus the matching model change.
+- **Migrations never import from `app`.** A migration must not change when app code does, so copy any constant it needs (0001 hard-codes its extension list). `tests/test_migration_imports.py` enforces this.
+- **Managers return their own result types** (dataclasses in `app/domain/` or `app/managers/`), never API schemas. Routers map them to the Pydantic models in `app/api/schemas/` (for example `HealthResponse.from_report`).
+- **The stub worker runs only under the `stub-worker` Compose profile until Feature 3.** It fails every job it has no handler for (`NO_HANDLER`), so `make up` leaves it off; start it with `make up-stub-worker`.
+- **Test database:** tests use `TEST_DATABASE_URL` (default `triage_test`), which `tests/conftest.py` drops, re-creates and migrates once per run and truncates between tests. The run refuses to start unless that database's name ends in `_test` and differs from `DATABASE_URL`'s.
+- **Ports:** the compose database listens on host port **5435**, not 5432. The API is on 8000. Both bind to 127.0.0.1 only.
 
 ## What this is
 
