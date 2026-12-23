@@ -1,16 +1,34 @@
 from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+from functools import lru_cache
+from http import HTTPStatus
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
-from fastapi import Depends
+from fastapi import Cookie, Depends
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.config import Settings, get_settings
+from app.api.errors import ApiError
+from app.config import MediaStoreKind, Settings, get_settings
 from app.db.extensions import REQUIRED_EXTENSIONS
 from app.db.session import get_session, get_session_factory
+from app.domain.auth import DispatcherSession
+from app.domain.incidents import DefaultPriorityScale, PriorityScale
+from app.domain.location import LocationRules
+from app.managers.auth_manager import DISPATCHER_LOGIN_BUCKET, AuthManager
+from app.managers.config_manager import ConfigManager
 from app.managers.health_manager import HealthManager, QueueStats
+from app.managers.incident_query_manager import IncidentQueryManager
+from app.managers.intake_manager import INTAKE_BUCKET, IntakeManager
+from app.media.local import LocalMediaStore
+from app.media.photo import PhotoLimits, PhotoProcessor
+from app.media.store import MediaStore
 from app.queue.base import Queue
 from app.queue.postgres import PostgresQueue
+from app.rate_limit import RateLimiter
+from app.repositories.incident_read_repository import IncidentReadRepository
 from app.repositories.system_repository import SystemRepository
+from app.security.session_token import SessionTokens
 
 SessionDep = Annotated[Session, Depends(get_session)]
 
@@ -41,3 +59,138 @@ def get_health_manager(
         queue_stats=queue_stats,
         required_extensions=required_extensions,
     )
+
+
+# --- Dispatcher auth (Feature 4) ---
+
+SESSION_COOKIE_NAME = "dispatch_session"
+UNAUTHENTICATED_CODE = "UNAUTHENTICATED"
+UNAUTHENTICATED_MESSAGE = "Sign in to continue."
+
+
+@lru_cache
+def get_rate_limiter() -> RateLimiter:
+    # One limiter per process for every bucket (contracts R12): the moving windows must
+    # survive across requests, and intake, status polling and login share one instance.
+    settings = get_settings()
+    return RateLimiter(
+        {
+            INTAKE_BUCKET: settings.intake_rate_limit_per_min,
+            DISPATCHER_LOGIN_BUCKET: settings.login_rate_limit_per_min,
+        }
+    )
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def get_auth_manager(
+    settings: Annotated[Settings, Depends(get_settings)],
+    limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
+) -> AuthManager:
+    password = settings.dispatcher_password
+    secret = settings.session_secret
+    tokens = (
+        SessionTokens(secret=secret.get_secret_value(), ttl=timedelta(hours=settings.session_ttl_h))
+        if secret is not None
+        else None
+    )
+    return AuthManager(
+        password=password.get_secret_value() if password is not None else None,
+        tokens=tokens,
+        limiter=limiter,
+        clock=_utc_now,
+    )
+
+
+def require_dispatcher(
+    manager: Annotated[AuthManager, Depends(get_auth_manager)],
+    token: Annotated[str | None, Cookie(alias=SESSION_COOKIE_NAME)] = None,
+) -> DispatcherSession:
+    """Every dispatcher endpoint depends on this; tests/test_dispatcher_auth_guard.py checks."""
+    session = manager.read(token)
+    if session is None:
+        raise ApiError(
+            code=UNAUTHENTICATED_CODE,
+            message=UNAUTHENTICATED_MESSAGE,
+            status=HTTPStatus.UNAUTHORIZED,
+        )
+    return session
+
+
+DispatcherDep = Annotated[DispatcherSession, Depends(require_dispatcher)]
+
+
+# --- Incident read model (Feature 4) ---
+
+
+def get_priority_scale() -> PriorityScale:
+    # Feature 6 swaps in the scale from its rules file.
+    return DefaultPriorityScale()
+
+
+def get_incident_query_manager(
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+    priority_scale: Annotated[PriorityScale, Depends(get_priority_scale)],
+) -> IncidentQueryManager:
+    return IncidentQueryManager(
+        repository=IncidentReadRepository(session),
+        priority_scale=priority_scale,
+        map_cap=settings.map_max_incidents,
+    )
+
+
+# --- Report intake and public config (Feature 2) ---
+
+
+def get_media_store(settings: Annotated[Settings, Depends(get_settings)]) -> MediaStore:
+    if settings.media_store is MediaStoreKind.SUPABASE:
+        raise NotImplementedError("MEDIA_STORE=supabase arrives with intake plan task 24 (F11)")
+    # Stateless apart from two strings, so building it per request is free.
+    return LocalMediaStore(
+        root=settings.media_local_dir, public_base_url=settings.media_public_base_url
+    )
+
+
+def location_rules_from(settings: Settings) -> LocationRules:
+    return LocationRules(
+        bbox=settings.town_bbox,
+        manual_pin_accuracy_m=settings.manual_pin_accuracy_m,
+        exif_max_age=timedelta(hours=settings.exif_max_age_h),
+        exif_assumed_accuracy_m=settings.exif_assumed_accuracy_m,
+    )
+
+
+def photo_limits_from(settings: Settings) -> PhotoLimits:
+    return PhotoLimits(
+        max_bytes=settings.max_photo_bytes,
+        max_pixels=settings.max_photo_pixels,
+        max_side_px=settings.photo_max_side_px,
+        jpeg_quality=settings.photo_jpeg_quality,
+        tz=ZoneInfo(settings.town_tz),
+        max_concurrent_decodes=settings.photo_max_concurrent_decodes,
+    )
+
+
+def get_intake_manager(
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+    queue: Annotated[Queue, Depends(get_queue)],
+    media: Annotated[MediaStore, Depends(get_media_store)],
+    limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
+) -> IntakeManager:
+    return IntakeManager(
+        session=session,
+        queue=queue,
+        media=media,
+        photos=PhotoProcessor(photo_limits_from(settings)),
+        limiter=limiter,
+        location_rules=location_rules_from(settings),
+        town_name=settings.town_name,
+    )
+
+
+def get_config_manager(settings: Annotated[Settings, Depends(get_settings)]) -> ConfigManager:
+    return ConfigManager(settings)
