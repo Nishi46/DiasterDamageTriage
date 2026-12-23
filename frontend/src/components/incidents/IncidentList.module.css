@@ -1,0 +1,9 @@
+.listbox {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The active row shows the ring instead, so the whole list doesn't get one. */
+.listbox:focus-visible {
+  outline: none;
+}
