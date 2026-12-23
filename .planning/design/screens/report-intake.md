@@ -79,7 +79,7 @@ Shown when the settings return `passcode_required: true`. The code is checked wi
 
 ```
 ┌─────────────────────────────────────┐
-│ Storm Damage Reports · Millbrook     │
+│ Storm Damage Reports · Pleasanton     │
 │                                     │
 │ Demo access                         │  ← --text-2xl 700
 │ This is a portfolio prototype with  │
@@ -115,7 +115,7 @@ Shown when the settings return `passcode_required: true`. The code is checked wi
 
 ```
 ┌─────────────────────────────────────┐
-│ Storm Damage Reports · Millbrook     │
+│ Storm Damage Reports · Pleasanton     │
 │                                     │
 │ Report storm damage                 │  ← --text-2xl 700 (28px at every width)
 │ Fallen trees, flooding, road damage │  ← --text-base secondary
@@ -204,7 +204,7 @@ Each status line shows an icon and text on a coloured background, never colour a
 | Idle | A secondary button, `[LocateFixed]` "Use my location", plus the hint "We only use it for this report." |
 | Locating | The button becomes the line `[LoaderCircle]` "Finding you…". After 5 s, a text button **"Place it on a map instead"** appears. It stops the location request and opens the map at the town centre. |
 | Good fix inside town (≤ 100 m) | A success line: `[CircleCheck]` "Location added · ±12 m", plus a text button **"Adjust on map"** that opens the map at the fix. |
-| Fix outside town (any accuracy) | The client checks the fix against the town boundary from the settings. A warning line: `[TriangleAlert]` "Your location looks outside Millbrook. Move the map to where the damage is." The map opens at the town centre. |
+| Fix outside town (any accuracy) | The client checks the fix against the town boundary from the settings. A warning line: `[TriangleAlert]` "Your location looks outside Pleasanton. Move the map to where the damage is." The map opens at the town centre. |
 | Poor fix (> 100 m, inside town) | A warning line: `[TriangleAlert]` "Your location is rough (±240 m). Move the map so the pin sits on the damage." The map opens at the fix. A text button, **"Keep rough location"**, closes the map and keeps the fix with its real accuracy. |
 | Denied, unavailable or timed out | A neutral line: `[MapPinOff]` "Location is off. Move the map so the pin sits on the damage." The map opens at the town centre. A text link: "Can't place it? Describe where it is instead." It closes the map and focuses the text field. |
 | Pin set (after the first move) | A success line: `[CircleCheck]` "Pin placed". The map stays open. Before the first move, the opening state's line stays as it was. |
@@ -276,7 +276,7 @@ An **error summary** appears at the top of the form (the GOV.UK pattern): it rec
 
 | Error | Where | Copy |
 |---|---|---|
-| `422 OUTSIDE_SERVICE_AREA` | Location section; the map reopens at the town centre | "That spot is outside Millbrook. This prototype only covers Millbrook. Move the map to where the damage is." |
+| `422 OUTSIDE_SERVICE_AREA` | Location section; the map reopens at the town centre | "That spot is outside Pleasanton. This prototype only covers Pleasanton. Move the map to where the damage is." |
 | `415` photo type | Photo section | "We couldn't read that photo. Choose a different one, or send without a photo." |
 | `413` photo too large | Photo section | "That photo is too large (over 10 MB). Choose a different one." |
 | `422 VALIDATION_ERROR` or any other 4xx | Summary, plus the field named in `details` | The server's `error.message`, or "Something went wrong. Try again." |
@@ -291,7 +291,7 @@ Invalid fields get `aria-invalid="true"`, a `--border-thick` `--color-danger` bo
 
 ```
 ┌─────────────────────────────────────┐
-│ Storm Damage Reports · Millbrook     │
+│ Storm Damage Reports · Pleasanton     │
 │                                     │
 │ [CircleCheck --icon-lg success]     │
 │ We got your report                  │  ← --text-2xl 700, receives focus
@@ -433,7 +433,7 @@ There's no horizontal scrolling at any width. Every tap target is at least `--ta
   - resume is nice-to-have, matching the spec;
   - 320 px is checked.
 
-"Millbrook" stands in for `{TOWN_NAME}`. The real town isn't chosen yet (D1).
+The town is Pleasanton, California (D1). Wireframes show it as the `{TOWN_NAME}` value.
 
 ## Changes from revision 2 (Design Gate round 2)
 

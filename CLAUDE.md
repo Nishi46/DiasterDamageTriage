@@ -41,7 +41,7 @@ Run from the repo root unless a `cd` is shown. The backend tests need the `db` s
 
 A 4-week portfolio prototype (about 15 hours a week). A resident submits a damage report from a phone (photo, text, optional voice note, GPS). An agent extracts the damage type and location. Duplicate reports merge into incidents, and rules rank them on a live map. A dispatcher approves or rejects a drafted work order.
 
-Scope is limited to one town, non-emergency damage and four damage types: fallen tree, flooding, road damage, downed line or pole. All reports are made up. This is not an emergency dispatch system. Don't add 911 or emergency features, and don't use real resident data.
+Scope is limited to one town, non-emergency damage and four damage types: fallen tree, flooding, road damage, downed line or pole. All reports are made up. This is not an emergency dispatch system. Don't build 911 or emergency dispatch features: the only emergency element is a disclaimer that tells people to call 911 (a static notice, plus a banner when extraction flags `people_in_danger`). Don't use real resident data.
 
 ## Planned architecture
 
