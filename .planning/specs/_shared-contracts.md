@@ -136,7 +136,17 @@ These stay with their own features:
 
 ### R9. Naming
 - `PhotoStore` is renamed **`MediaStore`** (Feature 2), because it also stores audio for Feature 12.
-- `GET /api/v1/config` (Feature 2) returns the public settings the frontend needs: town name, bounding box and centre, and whether voice is enabled.
+- `GET /api/v1/config` (Feature 2) returns the public settings the frontend needs: town name, bounding box and centre, whether voice is enabled, and `passcode_required` (see R11).
+
+### R10. Design system (2026-12-22)
+Every screen uses the civic-utility tokens in `.planning/design/system/tokens.md` (colors, Public Sans, spacing, sizing, Lucide icons). No Tailwind, no emoji in the UI. Every resident view carries the footer "Portfolio prototype · not operated by {TOWN_NAME} · reports are not monitored".
+
+### R11. Intake passcode API (Feature 2 owns it; from the report-intake Design Gate)
+- `GET /api/v1/config` includes `passcode_required: bool` (true when `INTAKE_PASSCODE` is set).
+- The resident's code travels in the `X-Intake-Passcode` header on `POST /api/v1/reports` and on `GET /api/v1/intake/check`.
+- `GET /api/v1/intake/check` returns `204` for a good code and `401 PASSCODE_INVALID` otherwise. It is rate-limited like intake.
+- `POST /api/v1/reports` with a missing or wrong code returns `401 PASSCODE_INVALID` before any photo is read. The client keeps the report in IndexedDB and asks for the code again.
+- Comparison uses `hmac.compare_digest`. The simulator token (R6) skips the passcode.
 
 ---
 
