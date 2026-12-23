@@ -1,0 +1,25 @@
+.loading,
+.failed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.slow {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.failedLine {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.icon {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  margin-top: calc((var(--text-base) * var(--line-height-body) - var(--icon-md)) / 2);
+}

@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ApiError, DEFAULT_ERROR_MESSAGE, getJson, postJson } from './api'
+import {
+  ApiError,
+  DEFAULT_ERROR_MESSAGE,
+  getJson,
+  isAbortError,
+  isNetworkError,
+  parseRetryAfter,
+  postJson,
+} from './api'
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -73,5 +81,124 @@ describe('postJson', () => {
     expect(init.method).toBe('POST')
     expect(JSON.parse(init.body as string)).toEqual({ damage_type: 'flood', expected_version: 1 })
     expect(new Headers(init.headers).get('Content-Type')).toBe('application/json')
+  })
+})
+
+describe('request options', () => {
+  it('sends extra headers, the abort signal and same-origin credentials', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}))
+    vi.stubGlobal('fetch', fetchMock)
+    const controller = new AbortController()
+
+    await getJson('/api/v1/intake/check', { headers: { 'X-Intake-Passcode': 'abc' }, signal: controller.signal })
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    const headers = new Headers(init.headers)
+    expect(headers.get('X-Intake-Passcode')).toBe('abc')
+    expect(headers.get('Accept')).toBe('application/json')
+    expect(init.signal).toBe(controller.signal)
+    expect(init.credentials).toBe('same-origin')
+  })
+
+  it('passes headers and credentials on postJson too', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await postJson('/api/v1/auth/login', { password: 'x' }, { headers: { 'X-Test': '1' } })
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(new Headers(init.headers).get('X-Test')).toBe('1')
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json')
+    expect(init.credentials).toBe('same-origin')
+  })
+
+  it('resolves to undefined for a 204 with no body', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })))
+
+    await expect(getJson('/api/v1/intake/check')).resolves.toBeUndefined()
+  })
+})
+
+describe('ApiError details', () => {
+  it('reads field details as camelCase', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse(
+          {
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'Check the form',
+              status: 422,
+              details: [{ field: 'client_submission_id', message: 'is required' }, { nonsense: true }],
+            },
+          },
+          422,
+        ),
+      ),
+    )
+
+    const error = (await postJson('/api/v1/reports', {}).catch((e: unknown) => e)) as ApiError
+    expect(error.details).toEqual([{ field: 'client_submission_id', message: 'is required' }])
+  })
+
+  it('gives empty details when the body has none', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('oops', { status: 500 })))
+
+    const error = (await getJson('/x').catch((e: unknown) => e)) as ApiError
+    expect(error.details).toEqual([])
+    expect(error.retryAfterS).toBeUndefined()
+  })
+
+  it('reads retryAfterS from a Retry-After header in seconds', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ error: { code: 'RATE_LIMITED', message: 'Too many reports' } }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '42' },
+        }),
+      ),
+    )
+
+    const error = (await postJson('/api/v1/reports', {}).catch((e: unknown) => e)) as ApiError
+    expect(error.status).toBe(429)
+    expect(error.code).toBe('RATE_LIMITED')
+    expect(error.retryAfterS).toBe(42)
+  })
+})
+
+describe('parseRetryAfter', () => {
+  it('reads seconds, HTTP dates and rejects junk', () => {
+    const now = Date.parse('2026-12-22T10:00:00Z')
+    expect(parseRetryAfter('7', now)).toBe(7)
+    expect(parseRetryAfter('Tue, 22 Dec 2026 10:01:30 GMT', now)).toBe(90)
+    expect(parseRetryAfter('Tue, 22 Dec 2026 09:00:00 GMT', now)).toBe(0)
+    expect(parseRetryAfter('soon', now)).toBeUndefined()
+    expect(parseRetryAfter(null, now)).toBeUndefined()
+    expect(parseRetryAfter('-3', now)).toBeUndefined()
+  })
+})
+
+describe('network failures and abort', () => {
+  it('marks a network failure with isNetworkError', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+
+    const error = await getJson('/x').catch((e: unknown) => e)
+    expect(isNetworkError(error)).toBe(true)
+    expect(isNetworkError(new ApiError('nope', 500))).toBe(false)
+    expect(isNetworkError(new Error('x'))).toBe(false)
+  })
+
+  it('rejects with the AbortError itself, not an ApiError', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new DOMException('The operation was aborted.', 'AbortError')),
+    )
+
+    const error = await getJson('/x', { signal: new AbortController().signal }).catch((e: unknown) => e)
+    expect(error).not.toBeInstanceOf(ApiError)
+    expect((error as DOMException).name).toBe('AbortError')
+    expect(isAbortError(error)).toBe(true)
   })
 })

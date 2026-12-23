@@ -1,0 +1,56 @@
+.statusLine {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-base);
+  animation: fade-in var(--duration-fast) var(--ease-out);
+}
+
+.icon {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  /* Lines the icon up with the first line of text. */
+  margin-top: calc((var(--text-base) * var(--line-height-body) - var(--icon-md)) / 2);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.success {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.warning {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.neutral {
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
+}
+
+.danger {
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
