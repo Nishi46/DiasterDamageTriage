@@ -1,0 +1,97 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  background: var(--color-bg);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--header-height);
+  padding: 0 var(--space-4);
+  border-bottom: var(--border-thin) solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+
+.user {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.userName {
+  font-weight: var(--weight-semibold);
+}
+
+/* Below --bp-wide: the map on top, the list below it in the page scroll (design, Responsive). */
+.body {
+  display: grid;
+  grid-template-areas:
+    'map'
+    'panel';
+}
+
+.panel {
+  grid-area: panel;
+  background: var(--color-surface);
+}
+
+.mapArea {
+  position: relative;
+  grid-area: map;
+  height: var(--map-h-mobile);
+}
+
+/* --bp-tablet */
+@media (min-width: 768px) {
+  .mapArea {
+    height: var(--map-h-tablet);
+  }
+}
+
+/* --bp-wide: two columns, the list scrolls inside its column and the map fills the rest. */
+@media (min-width: 1100px) {
+  .page {
+    height: 100vh;
+  }
+
+  .body {
+    flex: 1;
+    min-height: 0;
+    grid-template-areas: 'panel map';
+    grid-template-columns: var(--panel-width) 1fr;
+  }
+
+  .panel {
+    overflow-y: auto;
+    border-right: var(--border-thin) solid var(--color-border);
+  }
+
+  .mapArea {
+    height: auto;
+    min-height: 0;
+  }
+}
+
+.filters {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--border-thin) solid var(--color-border);
+  font-size: var(--text-sm);
+}
+
+.footer {
+  margin: 0;
+  padding: var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}

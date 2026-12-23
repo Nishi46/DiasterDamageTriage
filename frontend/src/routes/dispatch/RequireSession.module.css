@@ -1,0 +1,4 @@
+.page {
+  max-width: var(--content-max);
+  padding: var(--space-6) var(--space-4);
+}
