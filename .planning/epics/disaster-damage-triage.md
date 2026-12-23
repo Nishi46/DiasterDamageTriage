@@ -1,7 +1,7 @@
 # Epic: disaster-damage-triage
 
 **Created**: 2026-12-22
-**Status**: planning
+**Status**: in progress (Feature 1 done)
 **Owner**: Nishi
 
 ---
@@ -25,7 +25,7 @@ After a storm, duplicate and vague damage reports hide what a public works crew 
 
 | # | Feature | Status | Spec | Plan | Depends On |
 |---|---------|--------|------|------|------------|
-| 1 | Foundation and data model | building | [spec](../specs/foundation-and-data-model.md) | [plan](../plans/foundation-and-data-model.md) | — |
+| 1 | Foundation and data model | done | [spec](../specs/foundation-and-data-model.md) | [plan](../plans/foundation-and-data-model.md) | — |
 | 2 | Report intake | spec | [spec](../specs/report-intake.md) | — | #1 |
 | 3 | Extraction worker | spec | [spec](../specs/extraction-worker.md) | — | #2 |
 | 4 | Live map and incident list | spec | [spec](../specs/live-map.md) | — | #3 |
