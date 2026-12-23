@@ -103,3 +103,4 @@ Turns text like "near the school on Maple" into a point and an uncertainty radiu
 - Decided: merge storage design (see CLAUDE.md).
 - Cut order if time slips: #13, #12, #10.
 - Landmark location moved from week 2 (in the scope doc) to week 4 because it's a should-have.
+- Decided (2026-12-22): Features 2–4 are built as a thin end-to-end slice first. [plans/week-1-slice.md](../plans/week-1-slice.md) sets which plan tasks are built in week 1, week 2, later or only if time is left.

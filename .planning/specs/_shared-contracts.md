@@ -102,7 +102,7 @@ Feature 7's "button to remove a block" is **cut from v1**. The page lists the bl
 
 ### R5. Replay cache: one design
 - **Setting name:** `EXTRACTION_MODE` = `live` | `replay`. Feature 9's `EXTRACTOR=` means the same setting.
-- **Cache key:** (`content_hash`, `PROMPT_VERSION`, `EMBEDDING_PROVIDER`). `content_hash` is SHA-256 of the normalized text plus the photo bytes plus the audio bytes. **Feature 2 calculates and writes it at intake.**
+- **Cache key:** (`content_hash`, `PROMPT_VERSION`, `EMBEDDING_PROVIDER`). `content_hash` is SHA-256 of the normalized text plus the SHA-256 of the photo bytes **as the server received them** (the phone-shrunk upload, before the server re-encodes it) plus the SHA-256 of the audio bytes. **Feature 2 calculates and writes it at intake** with `app/domain/content_hash.py` (R12), and Feature 9's loader must call the same function on the same bytes.
 - **Lookup order:**
   1. `report_extractions` rows for the same `content_hash` (Feature 3);
   2. if there are none, the committed files `evals/cache/extractions-<model>-<prompt_version>.jsonl` (Feature 9), written into a new `report_extractions` row with `source_extraction_id` null and the recorded `model`.
