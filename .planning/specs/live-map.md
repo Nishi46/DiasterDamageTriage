@@ -129,12 +129,12 @@ All of these are under `/api/v1`, use snake_case JSON, and use the error format 
       "damage_type": "fallen_tree",
       "priority": 82,
       "priority_band": "high",
-      "top_reasons": [
+      "priority_reasons": [
         { "code": "ROAD_BLOCKED", "label": "Road is blocked", "points": 30 },
         { "code": "MULTIPLE_REPORTS", "label": "3 reports", "points": 15 }
       ],
       "summary": "Large oak across both lanes of Maple St near the school.",
-      "centroid": { "lat": 40.0123, "lon": -75.1234 },
+      "centroid": { "lat": 37.6624, "lon": -121.8747 },
       "radius_m": 35.0,
       "report_count": 3,
       "people_in_danger": false,
@@ -149,10 +149,10 @@ All of these are under `/api/v1`, use snake_case JSON, and use the error format 
   "has_more": false
 }
 ```
-- `top_reasons` holds the first 2 entries of `priority_reasons`.
+- `priority_reasons` is the full list (the row shows the first one; the preview card shows all with their points). See *Design Gate alignment* for `priority_capped`, `location_source` and `counts`.
 - `summary` is the `summary` from the current extraction of the incident's most recent report.
 - `version` is the incident's version number, which Feature 7 adds to the schema.
-- Validation: `limit` must be 1–200, `offset` must be 0 or more, and unknown enum values return 400 `VALIDATION_ERROR`.
+- Validation: `limit` must be 1–200, `offset` must be 0 or more, and unknown enum values return 422 `VALIDATION_ERROR`.
 
 ### `POST /api/v1/incidents/map`
 ```json
@@ -161,7 +161,7 @@ All of these are under `/api/v1`, use snake_case JSON, and use the error format 
 // 200
 {
   "items": [
-    { "id": "6f1…", "lat": 40.0123, "lon": -75.1234, "radius_m": 35.0,
+    { "id": "6f1…", "lat": 37.6624, "lon": -121.8747, "radius_m": 35.0,
       "priority": 82, "priority_band": "high", "damage_type": "fallen_tree", "report_count": 3 }
   ],
   "truncated": false
@@ -206,7 +206,7 @@ data: {"incident_id": "6f1…"}
 | `frontend/src/components/map/uncertainty.ts` | Builds circle polygons (`@turf/circle`) for the incidents in view |
 | `frontend/src/components/incidents/IncidentList.tsx` | Ranked list, keyboard navigation |
 | `frontend/src/components/incidents/IncidentRow.tsx` | One row: band badge, priority number, type icon with label, summary, reasons, count, "may be an emergency" icon |
-| `frontend/src/components/incidents/IncidentFilters.tsx` | Type checkboxes, status select, minimum priority slider |
+| `frontend/src/components/incidents/IncidentFilters.tsx` | Type checkboxes (including Unclassified), status select, priority segment (All / Medium and up / High only) |
 | `frontend/src/components/incidents/IncidentPreview.tsx` | Preview card for the selected incident |
 | `frontend/src/components/QueueBadge.tsx` | "2 failed · 3 waiting" |
 | `frontend/src/components/ConnectionIndicator.tsx` | Live / Reconnecting / Offline |
@@ -223,7 +223,7 @@ export type PriorityBand = 'high' | 'medium' | 'low'
 export interface PriorityReason { code: string; label: string; points: number }
 export interface IncidentListItem {
   id: string; status: IncidentStatus; damageType: DamageType | null
-  priority: number | null; priorityBand: PriorityBand | null; topReasons: PriorityReason[]
+  priority: number | null; priorityBand: PriorityBand | null; priorityReasons: PriorityReason[]; priorityCapped: boolean; locationSource: LocationSource
   summary: string | null; centroid: { lat: number; lon: number } | null; radiusM: number | null
   reportCount: number; peopleInDanger: boolean; version: number; createdAt: string; updatedAt: string
 }
@@ -232,12 +232,17 @@ export interface IncidentMapPoint { id: string; lat: number; lon: number; radius
 export interface IncidentFilter { damageTypes?: DamageType[]; statuses?: IncidentStatus[]; minPriority?: number }
 export interface QueueStats { pending: number; processing: number; done: number; failed: number }
 export type StreamState = 'connecting' | 'live' | 'reconnecting' | 'offline'
+export interface IncidentCounts { total: number; high: number; medium: number; low: number
+  notRanked: number; notRankedHidden: number; mayBeEmergency: number }
+export interface IncidentListResponse { items: IncidentListItem[]; counts: IncidentCounts
+  total: number; offset: number; limit: number; hasMore: boolean }
+// IncidentFilter also gains: damageTypes may include 'unclassified'; includeUnranked?: boolean
 ```
 
 ### Map behavior
 - **Base map:** OpenFreeMap "positron", a light style, so the colored pins stand out.
 - **Clustering:** one GeoJSON source with `cluster: true`, `clusterMaxZoom: 14` and `clusterRadius: 50`. Each cluster bubble shows its count and the highest priority band inside it, using a `clusterProperties` max.
-- **Pins:** circles with the priority number drawn inside (a symbol layer). The fill color follows the band, and the outline style also differs by band: solid for High, dashed for Medium, none for Low. Incidents with no priority yet show a grey pin labelled "…".
+- **Pins:** images added with `map.addImage`, one silhouette per band: a square for High, a diamond for Medium, a circle for Low, and a white circle with a dotted grey border for Not ranked ("…"). The fill follows the band, the number is drawn inside, and every pin has a 1 px dark outer stroke. MapLibre circle layers can't draw dashed outlines, which is why shapes replace the original outline styles.
 - **Uncertainty circles:** at zoom ≥ 14, a fill layer at 15% opacity plus an outline layer. They are recalculated when the map stops moving (`moveend`) and when data changes.
 - **Selection:** the selected pin gets a thick outline, and the matching list row scrolls into view.
 - **Map failure:** if the tiles fail to load (OpenFreeMap has no uptime guarantee), the pins still draw on a blank background and a notice reads "Map tiles unavailable — locations still shown."
@@ -245,9 +250,10 @@ export type StreamState = 'connecting' | 'live' | 'reconnecting' | 'offline'
 ### Layout
 | Width | Layout |
 |---|---|
-| 375 px | Header; filters inside a "Filters" drawer; map 45vh on top; list below with infinite "Load more". The preview card slides up from the bottom. |
-| 768 px | Header; filters in one row; map 55vh; list below. |
-| 1440 px | Header; filters in the left column above the list (420 px wide); the map fills the rest. The preview card floats over the map. |
+| 320–767 px | Compact header with a menu; a sticky bar with "Filters (n)" (opens a drawer) and the summary line; map 45vh on top; list below with "Show more". The preview card is a bottom sheet. |
+| 768–1099 px | Full header; a collapsed filters line with a popover; map 55vh; list below. The card is a bottom sheet. |
+| 1100–1279 px | Left column (420 px: collapsed filters, summary, list); the map fills the rest. The card docks across the bottom of the map. |
+| ≥ 1280 px | Same two columns; the card floats over the map. |
 
 ### States
 | State | What shows |
@@ -257,13 +263,13 @@ export type StreamState = 'connecting' | 'live' | 'reconnecting' | 'offline'
 | Empty (filters exclude everything) | "No incidents match these filters." plus a "Clear filters" button. |
 | Error (list or map request) | Inline error with the API's `error.message` and a "Retry" button. The last data shown stays on screen. |
 | Stream disconnected | The indicator shows "Reconnecting…" (amber dot with text). After 3 failed tries it shows "Offline — data may be stale" with a "Reconnect" button. |
-| Success (an update arrives) | Changed rows flash their background for 1 s (none with `prefers-reduced-motion`). A new incident at the top of the list is announced through an `aria-live="polite"` region, at most once every 5 s. |
+| Success (an update arrives) | Only meaningful changes (new, band change, or a move of 3+ places) get a 1 s highlight and an "Updated" tag with the change in words; more than 5 at once collapse into one message. While the list is held, rows freeze and a sticky pill waits (see *Design Gate alignment*). New incidents are announced politely, at most once every 5 s. |
 | Login error | Shows "That password isn't right." under the field and keeps the display name filled in. On a 429, the button is disabled for 60 s with a countdown. |
 
 ### Accessibility
 - **The list** is a `role="listbox"` and each row is a `role="option"` with `aria-selected`. Arrow keys and `j`/`k` move, `Enter` opens the incident, and `Space` selects it and centers the map. The visual order matches the tab order: header → filters → list → map.
 - **Every row's accessible name** includes the priority band and number, the damage type label, the summary and the report count. For example: "High priority 82, fallen tree, 3 reports, road is blocked".
-- **Color is never the only signal:** band text plus the number on pins, outline style per band, and a type icon plus text label.
+- **Color is never the only signal:** band text plus the number, a pin silhouette per band (square, diamond, circle, dotted circle), and a type icon plus text label.
 - **The map container** has `aria-label="Incident map"`. Every pin can also be reached from the list, so the map is never the only way to an incident.
 - **Contrast** is at least 4.5:1 for text on band badges. Touch targets are at least 44×44 px at 375 px. Focus rings are visible.
 
@@ -308,7 +314,13 @@ export type StreamState = 'connecting' | 'live' | 'reconnecting' | 'offline'
 - A subscriber with a full buffer is disconnected and the others keep working.
 - When the stream reconnects, the client refetches both queries.
 - Incidents with a null priority are sorted last; incidents with a null centroid are in the list but not on the map.
-- `limit` set to 0 or 201 returns 400 `VALIDATION_ERROR`.
+- `limit` set to 0 or 201 returns 422 `VALIDATION_ERROR`.
+- `counts` matches the filter and ignores paging (`high` + `medium` + `low` + `not_ranked` = `total`).
+- `include_unranked=false` with `min_priority=40` excludes null-priority incidents and reports them in `not_ranked_hidden`; `true` includes them, sorted last.
+- `damage_types: ["unclassified"]` returns only incidents with a null `damage_type`; combined with a type, it returns both.
+- `priority_capped` is true when the reasons' points add up to more than `max_score` (Feature 6).
+- Hold logic, as a pure function (`shouldHoldList(state, now)`): holds with focus in the list; holds for 10 s after pointer movement or a touch; releases after 10 s idle; never holds on scroll position alone. Applying held updates keeps the anchored row's viewport offset.
+- "Updated" tags: only new, band-changed or moved-by-3 rows get one; more than 5 changes in one refresh produce a single collapsed message.
 - Map performance check: render 2000 points; the browser main thread never blocks for more than 200 ms (checked with a manual Performance trace and recorded in the PR).
 
 ---
@@ -356,7 +368,7 @@ export type StreamState = 'connecting' | 'live' | 'reconnecting' | 'offline'
 
 ## Open questions for the user
 
-- **Which town** (`TOWN_NAME`, `TOWN_BBOX`, `TOWN_CENTER`)? This affects the default map view and the demo.
+- ~~Which town?~~ Resolved: Pleasanton, CA (contracts D1).
 - **Priority band boundaries** (70 and 40): fine for the demo, or should they line up with whatever thresholds Feature 6 uses?
 - **Contract note, no conflict:** `/incidents/map` is a new kind of endpoint (an unpaginated read using POST). It doesn't break the list rule, but it's worth confirming the pattern is acceptable.
 
@@ -377,3 +389,28 @@ See `_shared-contracts.md` → *Cross-spec resolutions*. Where this spec says ot
 The user accepted the defaults. See `_shared-contracts.md` → *User decisions*.
 
 - D5: the 'Replay storm' button is on `/dispatch` (owned by Feature 9, shown here).
+
+## Design Gate alignment (2026-12-22)
+
+The approved screen design is `.planning/design/screens/live-map.md`; where its copy or states differ from this spec, the design wins. Changes made to match it:
+
+**Filters (`/incidents/list` and `/incidents/map` share them):**
+- `damage_types` accepts `"unclassified"`, meaning `damage_type IS NULL`. The UI's Unclassified checkbox is on by default.
+- `include_unranked` (bool, default `false`). When `min_priority` is set and this is false, incidents with a null priority are excluded. With no `min_priority`, they're always included (sorted last).
+- The UI's priority control is a three-option segment that sends `min_priority` 0, 40 or 70.
+
+**`/incidents/list` response changes:**
+- Each item returns the full `priority_reasons` (not just `top_reasons`, which is dropped), plus `priority_capped` (`sum(points) > max_score`, from Feature 6) and `location_source`.
+- A `counts` object for the current filter, ignoring paging: `{ "total", "high", "medium", "low", "not_ranked", "not_ranked_hidden", "may_be_emergency" }`. `not_ranked_hidden` counts null-priority incidents excluded by `min_priority`.
+
+**New endpoint (nice-to-have, for the queue panel):** `POST /api/v1/queue/failed/list` (dispatcher only) with `offset` and `limit`. It returns `items: [{ job_id, report_id, attempts, last_error, updated_at }]`, newest first, with the standard paging fields.
+
+**Merged-away preview** uses Feature 7's `GET /api/v1/incident?id=`, which follows `merged_into_id`.
+
+**List behaviour:**
+- Held updates: while the dispatcher is interacting with the list (focus inside it, pointer movement in the last `LIST_HOLD_IDLE_MS` = 5000 ms, or a touch scroll or tap in the last 5 s), rows are frozen and new rows wait behind a sticky "N updates · M new High — show" pill. The map, the summary counts and the header are never held.
+- "Updated" tags appear only for a new incident, a change of band, or a move of 3 or more places, and collapse into one message when more than 5 rows change in one refresh.
+
+**Header:** a "Demo: replay storm" menu item and a running-replay chip (Feature 9 owns the endpoints). The paused banner shows `resumes_at` when present (contracts R7).
+
+**Validation errors** are `422 VALIDATION_ERROR`, as the contracts say.

@@ -32,7 +32,7 @@ These tokens are binding for every screen. They are implemented as CSS custom pr
 | `--color-on-emergency` | `#FFFFFF` | Text on the 911 banner | |
 | `--color-backdrop` | `rgba(27,31,35,.5)` | Dialog backdrop | |
 
-**Priority colors** (dispatcher screens, Feature 4). Each is always paired with the number and an outline style, never used alone.
+**Priority colors** (dispatcher screens, Feature 4). Each is always paired with the number, the band word, and a pin shape per band (square for High, diamond for Medium, circle for Low, a white circle with a dotted `--border-thick` border for Not ranked), never used alone.
 
 | Token | Value | Band | On surface |
 |---|---|---|---|
@@ -41,19 +41,35 @@ These tokens are binding for every screen. They are implemented as CSS custom pr
 | `--color-priority-low` | `#3E6E8E` | < 40 | 5.5:1 |
 | `--color-unclassified` | `#6B7178` | No damage type | 4.9:1 |
 
+**Priority badge tints and map (dispatcher screens).** Each band's text sits on its own tint; pins carry white numbers.
+
+| Token | Value | Usage | Contrast checked |
+|---|---|---|---|
+| `--color-priority-high-bg` | `#FDECEA` | High badge background | `--color-danger` text 6.6:1 |
+| `--color-priority-medium-bg` | `#FFF1E0` | Medium badge background | `--color-priority-medium-text` 6.2:1 |
+| `--color-priority-medium-text` | `#8A4A07` | Medium badge text | |
+| `--color-priority-low-bg` | `#E8F0F6` | Low badge background | `--color-priority-low-text` 6.8:1 |
+| `--color-priority-low-text` | `#2F5670` | Low badge text | |
+| `--color-on-priority` | `#FFFFFF` | Numbers on map pins | high 6.6, medium 4.7, low 5.5, unranked 4.9 :1 |
+| `--color-selected-bg` | `#E6F2F1` | Selected list row | text 14.5:1, primary 5.3:1 |
+| `--opacity-uncertainty` | 0.15 | Fill of uncertainty circles on the map | |
+
+Pins against the light "positron" base map (about `#F2F2F2`): high 5.9, medium 4.2, low 4.9, unranked 4.4 :1, so all pass the 3:1 minimum for graphics.
+
 ## Typography
 
 - **Font:** `--font-family: "Public Sans", system-ui, sans-serif` (the system fonts are only a fallback while Public Sans loads).
-- **Line height:** body 1.5, headings 1.25.
+- **Line height:** body 1.5, headings 1.25, dense dispatcher list rows 1.25.
 - **Font size minimum on inputs:** 16 px, so iOS doesn't zoom in on focus.
 
 | Token | Size / weight | Usage |
 |---|---|---|
 | `--text-xs` | 12 px / 400 | Map attribution, legal fine print only |
+| `--text-pin` | 12 px / 700 | The number inside a map pin (tabular numbers) |
 | `--text-sm` | 14 px / 400 | Hints, metadata, status captions |
 | `--text-base` | 16 px / 400 | Body, inputs, buttons (600) |
 | `--text-lg` | 18 px / 600 | Section labels ("Photo", "Where is it?") |
-| `--text-xl` | 22 px / 700 | Card and panel titles (dispatcher screens) |
+| `--text-xl` | 22 px / 700 | Panel titles on dispatcher screens (queue panel, replay dialog) |
 | `--text-2xl` | 28 px / 700 | Screen titles at every width, and the confirmation headline |
 
 ## Spacing (4 px base)
@@ -94,12 +110,21 @@ Small, square-ish corners keep it feeling civic rather than playful.
 | `--map-sm` / `--map-md` | 240 / 280 px | Pin map height below / from `--bp-tablet` |
 | `--content-max` | 560 px | Resident form column from `--bp-tablet` |
 | `--aside-width` | 280 px | The desktop "In this demo" aside |
+| `--panel-width` | 420 px | Dispatcher left column (filters and list) from `--bp-wide` |
+| `--card-width` | 360 px | Incident preview card floating over the map |
+| `--pin-size` / `--pin-size-lg` | 28 / 36 px | Map pin / selected pin |
+| `--header-height` | 56 px | Dispatcher header bar |
+| `--row-height` | 76 px | Minimum height of a dispatcher list row (three lines at line height 1.25) |
+| `--outline-selected` | 3 px | Outline of the selected map pin |
+| `--pin-stroke` | 1 px | `--color-text` outer stroke on every pin, to separate it from the map and from other pins |
+| `--map-h-mobile` / `--map-h-tablet` | 45vh / 55vh | Map height below `--bp-tablet` / up to `--bp-wide` |
+| `--bp-card-float` | 1280 px | From here the preview card floats over the map; below it, it docks |
 | `--bp-tablet` | 768 px | Tablet layout |
 | `--bp-wide` | 1100 px | Wide layout (shows the aside) |
 | `--border-thin` | 1 px | Card, input and map borders |
 | `--border-thick` | 2 px | Invalid-input border |
 | `--rule-notice` | 4 px | The left rule on the emergency notice |
-| `--opacity-locked` | 0.6 | Form controls while sending |
+| `--opacity-locked` | 0.6 | Form controls while sending; the stale list shown under an error |
 
 The minimum supported width is 320 px. Layouts are checked at 320, 375, 768 and 1440 px.
 
@@ -112,4 +137,5 @@ The minimum supported width is 320 px. Layouts are checked at 320, 375, 768 and 
 ## Motion
 
 - `--duration-fast: 120ms` and `--duration-base: 200ms`, with `ease-out`.
+- `--duration-pan: 300ms` (map pan to a selected incident), `--duration-highlight: 1s` (updated-row fade), `--duration-pulse: 1.5s` (skeleton loop).
 - Everything becomes instant under `prefers-reduced-motion: reduce`.

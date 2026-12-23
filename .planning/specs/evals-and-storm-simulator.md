@@ -309,3 +309,10 @@ The user accepted the defaults. See `_shared-contracts.md` → *User decisions*.
 - D2: about 100 reports, mostly the user's own photos.
 - D5: a hosted 'Replay storm' button (dispatcher only, cached extractions only).
 - D1: the town name is still to be supplied.
+
+## From the live-map Design Gate (2026-12-22)
+
+The `/dispatch` screen reserves the slot for the replay (see `.planning/design/screens/live-map.md`, Screen R). This feature owns the endpoints behind it:
+- **Start and cancel:** the user menu item "Demo: replay storm…" opens a confirm dialog, and a header chip shows "Demo replay 120 / 500" with Cancel. This feature supplies the start, cancel and progress endpoints (progress can ride on `queue.stats` or its own SSE event).
+- **Measured results only:** the finished state shows counts from the server ("500 sent, 498 processed, 2 failed"), never a fixed claim.
+- **Reset demo data:** because the replay adds reports to a shared hosted database, add a dispatcher-only "Reset demo data" action (in the same menu, with a confirm) that soft-deletes simulator-sourced reports and the incidents made only of them (reports are never edited or hard-deleted, per the merge design). It never touches `source = resident` reports.
