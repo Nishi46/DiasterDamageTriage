@@ -148,6 +148,22 @@ class Settings(BaseSettings):
     evals_dir: Path = Path("../evals")
     # `evals record` sleeps through a rate-limit wait or retry backoff in steps of at most this.
     eval_record_max_wait_s: PositiveFloat = 70
+    # The storm's own api and worker subprocesses: their QUEUE_LEASE_S (short, so a killed
+    # worker's jobs come back quickly), how long the api gets to answer /health, and how
+    # long a child gets after SIGTERM before it is killed.
+    storm_queue_lease_s: PositiveInt = 10
+    storm_start_timeout_s: PositiveFloat = 60
+    storm_stop_timeout_s: PositiveFloat = 15
+    # After the last send the storm waits for its queue to empty, for at most
+    # storm_drain_lease_multiple x storm_queue_lease_s + storm_drain_extra_s; jobs still
+    # waiting then are reported as lost. The queue depth is sampled every interval.
+    storm_drain_lease_multiple: PositiveInt = 3
+    storm_drain_extra_s: PositiveFloat = 120
+    storm_sample_interval_s: PositiveFloat = 1
+    # Timeout of one intake request from the storm's submitter.
+    storm_request_timeout_s: PositiveFloat = 30
+    # The chaos kill waits up to this long for worker 1 to hold a job, so it lands mid-job.
+    storm_chaos_wait_s: PositiveFloat = 10
 
     @field_validator("town_bbox", mode="before")
     @classmethod

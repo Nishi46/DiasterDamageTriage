@@ -22,6 +22,7 @@ dependencies = [
     "langsmith>=0.18.2",
     "google-genai>=3.12.0",
     "pyyaml>=6.0.5",
+    "python-dotenv>=1.2.4",
 ]
 
 [dependency-groups]
