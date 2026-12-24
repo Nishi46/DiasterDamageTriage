@@ -9,6 +9,7 @@ from typing import Protocol
 from app.domain.enums import ExtractionErrorCode
 from app.managers.extraction_manager import ExtractionOutcome, ExtractionResult
 from app.queue.base import Job, Queue
+from app.worker.lease import LeaseKeeper
 
 logger = logging.getLogger(__name__)
 
@@ -65,10 +66,18 @@ def readable_report_id(payload: object) -> uuid.UUID | None:
 
 
 class ExtractReportHandler:
-    def __init__(self, manager: ReportProcessor, queue: Queue, *, worker_id: str) -> None:
+    def __init__(
+        self,
+        manager: ReportProcessor,
+        queue: Queue,
+        *,
+        worker_id: str,
+        heartbeat_interval_s: float,
+    ) -> None:
         self._manager = manager
         self._queue = queue
         self._worker_id = worker_id
+        self._heartbeat_interval_s = heartbeat_interval_s
 
     def handle(self, job: Job) -> None:
         try:
@@ -79,20 +88,40 @@ class ExtractReportHandler:
                 self._place_if_final(job, readable)
             self._fail(job, f"{ExtractionErrorCode.INVALID_PAYLOAD}: {err}")
             return
-        # Week 1 has no lease heartbeat (LeaseKeeper arrives in week 2), so the lease is
-        # never reported lost; one model call fits inside the default 60 s lease.
-        lease_lost = threading.Event()
+        keeper = LeaseKeeper(
+            lambda: self._queue.heartbeat(job.id, self._worker_id),
+            interval_s=self._heartbeat_interval_s,
+        )
         try:
-            result = self._manager.process(
-                report_id,
-                attempt=job.attempts,
-                max_attempts=job.max_attempts,
-                lease_lost=lease_lost,
-            )
+            with keeper:
+                result = self._manager.process(
+                    report_id,
+                    attempt=job.attempts,
+                    max_attempts=job.max_attempts,
+                    lease_lost=keeper.lost,
+                )
         except Exception as err:
+            if keeper.lost.is_set():
+                logger.exception(
+                    "Job %s (report %s) crashed after losing its lease; another worker owns it now",
+                    job.id,
+                    report_id,
+                )
+                return
             logger.exception("Job %s (report %s) crashed", job.id, report_id)
             self._place_if_final(job, report_id)
             self._fail(job, f"{type(err).__name__}: {err}")
+            return
+        if keeper.lost.is_set() and result.outcome is not ExtractionOutcome.LEASE_LOST:
+            # Lost after the manager's last check: another worker owns the job, so settling
+            # it here could undo that worker's result. Whatever was committed is idempotent.
+            logger.warning(
+                "Job %s (report %s) lost its lease after finishing (%s); leaving it to the "
+                "worker that reclaimed it",
+                job.id,
+                report_id,
+                result.outcome,
+            )
             return
         self._finish(job, report_id, result)
 

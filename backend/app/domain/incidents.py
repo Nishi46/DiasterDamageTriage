@@ -135,14 +135,32 @@ class IncidentListItem:
 
 @dataclass(frozen=True, slots=True)
 class IncidentListPage:
+    """One page of rows. The total comes from `counts`, so the summary and paging agree."""
+
     rows: list[IncidentRow]
+
+
+@dataclass(frozen=True, slots=True)
+class IncidentCounts:
+    """The summary line for one filter, ignoring paging.
+
+    `high + medium + low + not_ranked == total`. `not_ranked_hidden` counts the unranked
+    incidents that `min_priority` removed (they'd match with `include_unranked`).
+    """
+
     total: int
+    high: int
+    medium: int
+    low: int
+    not_ranked: int
+    not_ranked_hidden: int
+    may_be_emergency: int
 
 
 @dataclass(frozen=True, slots=True)
 class IncidentListResult:
-    # `counts` (Feature 4 task 11) is added in week 2 as one more field here.
     items: list[IncidentListItem]
+    counts: IncidentCounts
     total: int
     offset: int
     limit: int

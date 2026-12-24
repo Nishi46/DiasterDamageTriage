@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as authApi from '../../api/auth'
 import * as incidentsApi from '../../api/incidents'
 import { MapViewFactoryProvider } from '../../components/map/MapViewFactoryContext'
-import { INCIDENT_REFETCH_MS } from '../../hooks/useIncidentData'
+import { INCIDENT_FALLBACK_POLL_MS } from '../../hooks/useIncidentData'
 import { sessionKey } from '../../hooks/useSession'
 import { ApiError } from '../../lib/api'
 import { stubConfigFetch } from '../../test/dispatchHarness'
+import { FakeEventSource } from '../../test/fakeEventSource'
 import { createFakeMapView, fakeFactory } from '../../test/fakeMapView'
 import { listPage, makeIncident, toMapPoint } from '../../test/incidentFixtures'
 import { createDispatchQueryClient } from './queryClient'
@@ -63,6 +64,7 @@ describe('DispatchRoutes', () => {
   })
 
   // Spec edge case 4, end to end: query cache 401 -> session re-check -> RequireSession -> login with the reason.
+  // jsdom has no EventSource, so the stream is offline and the queries fall back to polling.
   it('sends a dispatcher whose session expires during a refetch to login, keeping the view', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const incident = makeIncident({ id: 'a', summary: 'Oak on Main St.', centroid: { lat: 37.66, lon: -121.87 } })
@@ -76,7 +78,7 @@ describe('DispatchRoutes', () => {
     expect(await screen.findByText('Oak on Main St.')).toBeInTheDocument()
 
     list.mockRejectedValue(UNAUTHENTICATED)
-    await act(() => vi.advanceTimersByTimeAsync(INCIDENT_REFETCH_MS))
+    await act(() => vi.advanceTimersByTimeAsync(INCIDENT_FALLBACK_POLL_MS))
 
     expect(await screen.findByRole('heading', { name: 'Dispatcher sign-in' })).toBeInTheDocument()
     expect(me).toHaveBeenCalledTimes(2)
@@ -85,6 +87,29 @@ describe('DispatchRoutes', () => {
     expect(params.get('next')).toBe('/dispatch?type=flooding')
     expect(params.get('reason')).toBe('expired')
     expect(screen.getByText('Your session ended. Sign in again to go back to the map.')).toBeInTheDocument()
+  })
+
+  it('sends a dispatcher whose stream finds the session gone to login, keeping the view', async () => {
+    FakeEventSource.reset()
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const incident = makeIncident({ id: 'a', summary: 'Oak on Main St.', centroid: { lat: 37.66, lon: -121.87 } })
+    const me = vi
+      .spyOn(authApi, 'me')
+      .mockResolvedValueOnce({ displayName: 'Sam', expiresAt: '2026-12-23T06:00:00Z' })
+      .mockRejectedValue(UNAUTHENTICATED)
+    vi.spyOn(incidentsApi, 'listIncidents').mockResolvedValue(listPage([incident]))
+    vi.spyOn(incidentsApi, 'mapIncidents').mockResolvedValue({ items: [toMapPoint(incident)], truncated: false })
+    const router = await renderApp('/dispatch?type=flooding')
+    expect(await screen.findByText('Oak on Main St.')).toBeInTheDocument()
+
+    // The stream's reconnect gets a 401, which EventSource reports as a closed connection.
+    act(() => FakeEventSource.latest().emitError(FakeEventSource.CLOSED))
+
+    expect(await screen.findByRole('heading', { name: 'Dispatcher sign-in' })).toBeInTheDocument()
+    expect(me.mock.calls.length).toBeGreaterThanOrEqual(2)
+    const params = new URLSearchParams(router.state.location.search)
+    expect(params.get('next')).toBe('/dispatch?type=flooding')
+    expect(params.get('reason')).toBe('expired')
   })
 
   it('/report does not load MapLibre', async () => {

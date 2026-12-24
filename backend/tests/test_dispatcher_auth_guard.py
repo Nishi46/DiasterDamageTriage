@@ -33,6 +33,7 @@ KNOWN_GUARDED = frozenset(
         ("GET", f"{API_PREFIX}/auth/me"),
         ("POST", f"{API_PREFIX}/incidents/list"),
         ("POST", f"{API_PREFIX}/incidents/map"),
+        ("GET", f"{API_PREFIX}/stream"),
     }
 )
 

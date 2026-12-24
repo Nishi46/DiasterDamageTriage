@@ -1,14 +1,21 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { LogOut } from 'lucide-react'
-import { useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useRef, useState, type KeyboardEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { logout } from '../../api/auth'
+import { ConnectionIndicator } from '../../components/dispatch/ConnectionIndicator'
+import { DispatchHeader } from '../../components/dispatch/DispatchHeader'
+import { PausedBanner } from '../../components/dispatch/PausedBanner'
+import { QueueBadge } from '../../components/dispatch/QueueBadge'
+import { HeldPill, QuietUpdates } from '../../components/incidents/HeldPill'
 import { IncidentListPanel } from '../../components/incidents/IncidentListPanel'
 import type { SelectionOrigin } from '../../components/incidents/IncidentList'
 import { IncidentPreview, type PreviewContent } from '../../components/incidents/IncidentPreview'
 import { IncidentMap } from '../../components/map/IncidentMap'
 import { Button } from '../../components/ui/Button'
-import { useIncidentData } from '../../hooks/useIncidentData'
+import { useHeldList } from '../../hooks/useHeldList'
+import { INCIDENT_FALLBACK_POLL_MS, useIncidentData } from '../../hooks/useIncidentData'
+import { useIncidentStream } from '../../hooks/useIncidentStream'
 import { forgetSession, useSession } from '../../hooks/useSession'
 import { useAppConfig } from '../../lib/config/AppConfigProvider'
 import { DEFAULT_FILTER, describeFilter } from '../../lib/incidentFilter'
@@ -19,8 +26,9 @@ interface Selection {
   origin: SelectionOrigin
 }
 
-// Week-1 layout of `/dispatch` (plan task 56): a simple header, the list column and the map with a floating
-// preview card. Held updates, the announcer, the header badges and the mobile menu arrive in week 2.
+// `/dispatch` (plan task 56): the header with the connection and queue badges, the paused banner, the list column
+// (held while the dispatcher uses it) and the map with a floating preview card. The stream drives refreshes; the
+// queries poll only while it is offline. The announcer, filters and the mobile menu are still to come.
 export default function DispatchPage() {
   const config = useAppConfig()
   const townName = config.status === 'ready' ? config.config.townName : null
@@ -30,12 +38,29 @@ export default function DispatchPage() {
 
   // Task 43 makes this changeable (and task 34 reads it from the URL).
   const filter = DEFAULT_FILTER
-  const { list, map } = useIncidentData(filter)
+  const stream = useIncidentStream()
+  const { list, map } = useIncidentData(filter, {
+    pollMs: stream.state === 'offline' ? INCIDENT_FALLBACK_POLL_MS : false,
+  })
 
   const [selection, setSelection] = useState<Selection | null>(null)
   const [goneOrigin, setGoneOrigin] = useState<SelectionOrigin | null>(null)
-  const listRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<HTMLElement>(null)
+
+  // The map, the header and the banner always show the latest data; only the list's rows are held.
+  const held = useHeldList(list.items, {
+    selectedId: selection?.id ?? null,
+    resetKey: `${JSON.stringify(filter)}|${list.pageCount}`,
+  })
+  const holdList = held.listRef
+  const attachList = useCallback(
+    (element: HTMLDivElement | null) => {
+      listRef.current = element
+      holdList(element)
+    },
+    [holdList],
+  )
 
   const selectedItem = selection ? list.items.find((item) => item.id === selection.id) : undefined
   const selectedPoint = selection ? map.points.find((point) => point.id === selection.id) : undefined
@@ -87,15 +112,22 @@ export default function DispatchPage() {
 
   return (
     <div className={styles.page} onKeyDown={handleKeyDown}>
-      <header className={styles.header}>
-        <p className={styles.title}>{townName ? `Damage Triage · ${townName}` : 'Damage Triage'}</p>
-        <div className={styles.user}>
-          {session.data && <span className={styles.userName}>{session.data.displayName}</span>}
-          <Button variant="text" icon={LogOut} onClick={() => void signOut()}>
-            Sign out
-          </Button>
-        </div>
-      </header>
+      <DispatchHeader
+        title={townName ? `Damage Triage · ${townName}` : 'Damage Triage'}
+        connection={
+          <ConnectionIndicator state={stream.state} lastDataAt={list.lastSuccessAt} onReconnect={stream.reconnect} />
+        }
+        queue={<QueueBadge stats={stream.queueStats} offline={stream.state === 'offline'} />}
+        user={
+          <>
+            {session.data && <span className={styles.userName}>{session.data.displayName}</span>}
+            <Button variant="text" icon={LogOut} onClick={() => void signOut()}>
+              Sign out
+            </Button>
+          </>
+        }
+      />
+      <PausedBanner stats={stream.queueStats} />
 
       <main className={styles.body}>
         <h1 className="visually-hidden">Incidents</h1>
@@ -103,7 +135,14 @@ export default function DispatchPage() {
           <p className={styles.filters}>Filters: {describeFilter(filter)}</p>
           <IncidentListPanel
             status={list.status}
-            items={list.items}
+            items={held.items}
+            tags={held.tags}
+            listTop={
+              <>
+                <HeldPill pill={held.pill} onShow={held.apply} />
+                <QuietUpdates text={held.quietLine} />
+              </>
+            }
             total={list.total}
             hasMore={list.hasMore}
             loadingMore={list.loadingMore}
@@ -114,7 +153,7 @@ export default function DispatchPage() {
             selectedId={selection?.id ?? null}
             selectionOrigin={selection?.origin ?? null}
             onSelect={(id) => select(id, 'list')}
-            listRef={listRef}
+            listRef={attachList}
           />
           <p className={styles.footer}>
             {townName

@@ -255,6 +255,15 @@ def test_embedding_rate_limit_is_flagged_so_the_router_can_defer() -> None:
     assert caught.value.code is ExtractionErrorCode.EMBEDDING_FAILED
 
 
+def test_embedding_rate_limit_carries_geminis_retry_delay() -> None:
+    stub = StubModels(embed=_api_error("error_429.json"))
+
+    with pytest.raises(EmbeddingFailed) as caught:
+        GeminiEmbedder(stub, model="gemini-embedding-001").embed("text")
+
+    assert caught.value.retry_after_s == 32
+
+
 def test_other_embedding_failures_are_not_rate_limits() -> None:
     stub = StubModels(embed=_api_error("error_503.json"))
 
@@ -262,3 +271,4 @@ def test_other_embedding_failures_are_not_rate_limits() -> None:
         GeminiEmbedder(stub, model="gemini-embedding-001").embed("text")
 
     assert not caught.value.rate_limited
+    assert caught.value.retry_after_s is None

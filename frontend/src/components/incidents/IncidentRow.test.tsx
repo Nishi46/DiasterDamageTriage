@@ -92,4 +92,34 @@ describe('IncidentRow', () => {
     const option = renderRow(makeRanked(), true)
     expect(option).toHaveAttribute('aria-selected', 'true')
   })
+
+  it('shows an Updated tag in words, adds it to the name and marks the row', () => {
+    const item = makeRanked()
+    render(
+      <div role="listbox" aria-label="Incidents">
+        <IncidentRow
+          item={item}
+          optionId="opt"
+          selected={false}
+          active={false}
+          now={NOW}
+          tag="Updated: now 82 High (was 55 Medium)"
+          onClick={() => {}}
+        />
+      </div>,
+    )
+    const option = screen.getByRole('option')
+
+    expect(option).toHaveTextContent('Updated: now 82 High (was 55 Medium)')
+    expect(option).toHaveAccessibleName(`${rowAccessibleName(item)}, updated: now 82 High (was 55 Medium)`)
+    expect(option).toHaveAttribute('data-updated', 'true')
+    expect(option).toHaveAttribute('data-incident-id', item.id)
+  })
+
+  it('has no tag and no updated mark by default', () => {
+    const option = renderRow()
+
+    expect(option).not.toHaveTextContent('Updated')
+    expect(option).not.toHaveAttribute('data-updated')
+  })
 })

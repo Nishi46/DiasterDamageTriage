@@ -49,6 +49,11 @@ class Queue(Protocol):
         Ignored unless `worker_id` still holds the job."""
         ...
 
+    def heartbeat(self, job_id: uuid.UUID, worker_id: str) -> bool:
+        """Extend the lease of a job `worker_id` still holds. Returns False, changing
+        nothing, once the job is finished or another worker has reclaimed it."""
+        ...
+
     def stats(self) -> dict[str, int]:
         """Job counts for every status, including zeros."""
         ...

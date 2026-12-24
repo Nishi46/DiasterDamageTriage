@@ -14,6 +14,7 @@ from app.domain.enums import DamageType, IncidentStatus, LocationSource
 from app.domain.incidents import (
     PRIORITY_MAX,
     PRIORITY_MIN,
+    IncidentCounts,
     IncidentFilter,
     IncidentListItem,
     IncidentListResult,
@@ -144,9 +145,31 @@ class IncidentListItemResponse(BaseModel):
         )
 
 
+class IncidentCountsResponse(BaseModel):
+    total: int
+    high: int
+    medium: int
+    low: int
+    not_ranked: int
+    not_ranked_hidden: int
+    may_be_emergency: int
+
+    @classmethod
+    def from_counts(cls, counts: IncidentCounts) -> Self:
+        return cls(
+            total=counts.total,
+            high=counts.high,
+            medium=counts.medium,
+            low=counts.low,
+            not_ranked=counts.not_ranked,
+            not_ranked_hidden=counts.not_ranked_hidden,
+            may_be_emergency=counts.may_be_emergency,
+        )
+
+
 class IncidentListResponse(BaseModel):
-    # `counts` (task 11) joins these fields in week 2.
     items: list[IncidentListItemResponse]
+    counts: IncidentCountsResponse
     total: int
     offset: int
     limit: int
@@ -156,6 +179,7 @@ class IncidentListResponse(BaseModel):
     def from_result(cls, result: IncidentListResult) -> Self:
         return cls(
             items=[IncidentListItemResponse.from_item(item) for item in result.items],
+            counts=IncidentCountsResponse.from_counts(result.counts),
             total=result.total,
             offset=result.offset,
             limit=result.limit,

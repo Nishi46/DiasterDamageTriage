@@ -15,6 +15,23 @@
   background: var(--color-bg);
 }
 
+/* A meaningful change: the background fades from the selected tint over --duration-highlight. */
+.updated {
+  animation: updated-fade var(--duration-highlight) var(--ease-out);
+}
+
+@keyframes updated-fade {
+  from {
+    background: var(--color-selected-bg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .updated {
+    animation: none;
+  }
+}
+
 .selected,
 .selected:hover {
   background: var(--color-selected-bg);
@@ -65,6 +82,15 @@
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tag {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-primary);
   white-space: nowrap;
   text-overflow: ellipsis;
 }

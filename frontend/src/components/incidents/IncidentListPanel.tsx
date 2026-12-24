@@ -1,5 +1,5 @@
 import { CircleCheck } from 'lucide-react'
-import { useEffect, useState, type Ref } from 'react'
+import { useEffect, useState, type ReactNode, type Ref } from 'react'
 import { formatClockTime } from '../../lib/incidentLabels'
 import type { IncidentListItem } from '../../types/incident'
 import { Button } from '../ui/Button'
@@ -28,6 +28,10 @@ export interface IncidentListPanelProps {
   onSelect: (id: string) => void
   now?: number
   listRef?: Ref<HTMLDivElement>
+  // Updated tags by incident id, in words.
+  tags?: ReadonlyMap<string, string>
+  // The held-updates pill or the quiet "N incidents updated" line: above the rows, outside the listbox.
+  listTop?: ReactNode
 }
 
 function FirstLoad() {
@@ -79,8 +83,9 @@ export function IncidentListPanel({
   onSelect,
   now,
   listRef,
+  tags,
+  listTop,
 }: IncidentListPanelProps) {
-
   if (status === 'loading') return <FirstLoad />
 
   const error = status === 'error' && (
@@ -119,9 +124,11 @@ export function IncidentListPanel({
   return (
     <div className={styles.panel}>
       {error}
+      {listTop}
       <div className={status === 'error' ? styles.stale : undefined}>
         <IncidentList
           ref={listRef}
+          tags={tags}
           items={items}
           selectedId={selectedId}
           selectionOrigin={selectionOrigin}

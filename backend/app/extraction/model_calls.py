@@ -44,6 +44,9 @@ class ExtractionDeferred(Exception):
     The run may already have made calls before it was stopped (a first answer whose repair
     was blocked, a generation whose embedding was): `gemini_calls` counts them, so they
     still count against the budget, and `model` names the model that made them.
+
+    `embedding_rate_limited` marks Gemini itself refusing an embedding (a 429), as opposed
+    to our own budget guard: only those count toward `EMBEDDING_MAX_DEFERRALS`.
     """
 
     def __init__(
@@ -53,12 +56,14 @@ class ExtractionDeferred(Exception):
         *,
         gemini_calls: int = 0,
         model: str | None = None,
+        embedding_rate_limited: bool = False,
     ) -> None:
         super().__init__(f"{reason} until {resumes_at.isoformat()}")
         self.reason = reason
         self.resumes_at = resumes_at
         self.gemini_calls = gemini_calls
         self.model = model
+        self.embedding_rate_limited = embedding_rate_limited
 
     def after(self, prior_calls: int, *, model: str) -> "ExtractionDeferred":
         """The same deferral, adding the calls the run made before this one."""
@@ -67,6 +72,7 @@ class ExtractionDeferred(Exception):
             self.resumes_at,
             gemini_calls=prior_calls + self.gemini_calls,
             model=model,
+            embedding_rate_limited=self.embedding_rate_limited,
         )
 
 

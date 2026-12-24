@@ -169,6 +169,16 @@ def test_open_incident_indexes_are_partial(session: Session) -> None:
     assert "priority DESC" in definitions["idx_incidents_priority_open"]
 
 
+def test_events_have_the_stream_cursor_index(session: Session) -> None:
+    definition = session.execute(
+        text(
+            "SELECT indexdef FROM pg_indexes WHERE indexname = 'idx_incident_events_created_at_id'"
+        )
+    ).scalar_one()
+    assert "incident_events" in definition
+    assert "(created_at, id)" in definition
+
+
 def test_incident_query_round_trip(session: Session) -> None:
     _insert(session, make_incident(damage_type="flooding", priority=70))
     stored = session.scalars(select(Incident)).one()

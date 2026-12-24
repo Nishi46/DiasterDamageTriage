@@ -93,8 +93,10 @@ class EmbeddingFailed(Exception):
     message: str
     model: str
     code: ExtractionErrorCode = field(default=ExtractionErrorCode.EMBEDDING_FAILED)
-    # 429 or RESOURCE_EXHAUSTED: the router defers the job instead of failing the attempt.
+    # 429 or RESOURCE_EXHAUSTED: the router defers the job instead of failing the attempt,
+    # by Gemini's `retryDelay` when the error carries one.
     rate_limited: bool = False
+    retry_after_s: float | None = None
 
     def __post_init__(self) -> None:
         super().__init__(self.message)

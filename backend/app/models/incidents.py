@@ -86,6 +86,7 @@ class IncidentEvent(Base):
         ),
         CheckConstraint("actor IN ('system', 'dispatcher')", name="ck_incident_events_actor"),
         Index("idx_incident_events_incident_id", "incident_id", "created_at"),
+        Index("idx_incident_events_created_at_id", "created_at", "id"),
     )
 
 

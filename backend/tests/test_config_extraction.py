@@ -108,3 +108,12 @@ def test_ollama_embeddings_are_rejected_until_the_adapter_exists(
 
     with pytest.raises(WorkerSettingsError, match="EMBEDDING_PROVIDER"):
         check_worker_settings(settings)
+
+
+def test_embedding_retry_delay_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("EMBEDDING_MAX_RETRY_DELAY_S", raising=False)
+    assert Settings(_env_file=None).embedding_max_retry_delay_s == 3600
+
+    monkeypatch.setenv("EMBEDDING_MAX_RETRY_DELAY_S", "0")
+    with pytest.raises(ValidationError, match="embedding_max_retry_delay_s"):
+        Settings(_env_file=None)

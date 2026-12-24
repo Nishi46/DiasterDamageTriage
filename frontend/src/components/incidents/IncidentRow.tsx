@@ -12,10 +12,12 @@ export interface IncidentRowProps {
   // Draws the keyboard cursor (aria-activedescendant), which is not the selection. True only while the list has focus.
   active: boolean
   now?: number
+  // "Updated: …" in words, for a meaningful change (design, Screen D). Also read out as part of the row's name.
+  tag?: string
   onClick: (event: MouseEvent<HTMLDivElement>) => void
 }
 
-export function IncidentRow({ item, optionId, selected, active, now, onClick }: IncidentRowProps) {
+export function IncidentRow({ item, optionId, selected, active, now, tag, onClick }: IncidentRowProps) {
   const located = item.centroid !== null
   const unranked = item.priority === null
 
@@ -32,7 +34,12 @@ export function IncidentRow({ item, optionId, selected, active, now, onClick }: 
   if (item.priorityCapped) line3.push('(capped)')
   line3.push(formatAge(item.createdAt, now))
 
-  const classes = [styles.row, selected ? styles.selected : undefined, active ? styles.active : undefined]
+  const classes = [
+    styles.row,
+    tag ? styles.updated : undefined,
+    selected ? styles.selected : undefined,
+    active ? styles.active : undefined,
+  ]
     .filter(Boolean)
     .join(' ')
 
@@ -41,7 +48,9 @@ export function IncidentRow({ item, optionId, selected, active, now, onClick }: 
       id={optionId}
       role="option"
       aria-selected={selected}
-      aria-label={rowAccessibleName(item)}
+      aria-label={tag ? `${rowAccessibleName(item)}, ${tag.charAt(0).toLowerCase()}${tag.slice(1)}` : rowAccessibleName(item)}
+      data-incident-id={item.id}
+      data-updated={tag ? true : undefined}
       className={classes}
       onClick={onClick}
     >
@@ -52,6 +61,11 @@ export function IncidentRow({ item, optionId, selected, active, now, onClick }: 
         <span className={styles.line1}>
           <DamageTypeLabel type={item.damageType} />
           {item.status === 'closed' && <span className={styles.closed}>Closed</span>}
+          {tag && (
+            <span className={styles.tag} aria-hidden="true">
+              {tag}
+            </span>
+          )}
         </span>
         <span className={styles.line2}>{item.summary ?? 'No summary yet'}</span>
         <span className={styles.line3} data-line="3">

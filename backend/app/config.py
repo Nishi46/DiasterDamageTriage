@@ -55,6 +55,18 @@ class Settings(BaseSettings):
     login_rate_limit_per_min: PositiveInt = 5
     cookie_secure: bool = False
     map_max_incidents: PositiveInt = 2000
+    # Live stream (Feature 4). One poller per API process reads at most
+    # `stream_batch_limit` events a tick; the lookback re-reads recent events because
+    # `created_at` is a transaction's start time, so a slow commit can land behind the cursor.
+    stream_poll_interval_s: PositiveFloat = 1
+    stream_lookback_s: float = Field(default=5, ge=0)
+    stream_batch_limit: PositiveInt = 1000
+    stream_buffer_size: PositiveInt = 1000
+    stream_stats_interval_s: PositiveFloat = 5
+    stream_heartbeat_s: PositiveFloat = 15
+    stream_retry_ms: PositiveInt = 3000
+    # Open `/stream` connections per API process; past this, `/stream` answers 503.
+    stream_max_subscribers: PositiveInt = 50
 
     # Extraction worker (Feature 3). The key is optional here so the API process can start
     # without it; check_worker_settings() enforces it when the worker starts.
@@ -67,6 +79,11 @@ class Settings(BaseSettings):
     # Kept below the free tier's real limits, which Google changes; counted in the database.
     gemini_daily_request_budget: PositiveInt = 200
     gemini_rpm: PositiveInt = 8
+    # Gemini 429s on embeddings that defer one job (refunding its attempt) before further
+    # ones spend attempts, so an embedding quota that stays exhausted ends the job.
+    embedding_max_deferrals: int = Field(default=3, ge=0)
+    # The longest a rate-limited embedding defers its job, whatever retry delay Gemini sends.
+    embedding_max_retry_delay_s: PositiveFloat = 3600
     embedding_provider: EmbeddingProvider = EmbeddingProvider.GEMINI
     worker_concurrency: PositiveInt = 2
     # D9: a succeeded extraction below this is placed as unclassified (Feature 9 tunes it).

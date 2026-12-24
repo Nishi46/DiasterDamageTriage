@@ -122,9 +122,15 @@ def test_the_budget_is_checked_before_every_call() -> None:
 # Embeddings go through the same guard and count against the same budget.
 
 
+MAX_RETRY_DELAY = timedelta(hours=1)
+
+
 def _embedder(embedder: FakeEmbedder, usage: UsageScript) -> GuardedEmbedder:
     return GuardedEmbedder(
-        gemini=embedder, guard=BudgetGuard(daily_budget=DAILY, rpm=RPM), usage=usage
+        gemini=embedder,
+        guard=BudgetGuard(daily_budget=DAILY, rpm=RPM),
+        usage=usage,
+        max_retry_delay=MAX_RETRY_DELAY,
     )
 
 
@@ -160,6 +166,41 @@ def test_an_embedding_rate_limit_defers_and_counts_the_call() -> None:
     assert caught.value.reason is ExtractionPauseReason.RATE_LIMIT
     assert caught.value.resumes_at == NOW + RATE_WINDOW
     assert caught.value.gemini_calls == 1
+    assert caught.value.embedding_rate_limited
+
+
+@pytest.mark.parametrize(
+    ("retry_after_s", "wait"),
+    [
+        (120.5, timedelta(seconds=120.5)),
+        # Never sooner than our own rate window, never later than the setting.
+        (0, RATE_WINDOW),
+        (45.5, RATE_WINDOW),
+        (-5, RATE_WINDOW),
+        (10**9, MAX_RETRY_DELAY),
+        (1e20, MAX_RETRY_DELAY),
+    ],
+)
+def test_an_embedding_rate_limit_waits_for_geminis_retry_delay_within_bounds(
+    retry_after_s: float, wait: timedelta
+) -> None:
+    limited = EmbeddingFailed(
+        "Gemini 429", "gemini-embedding-001", rate_limited=True, retry_after_s=retry_after_s
+    )
+    fake = FakeEmbedder(error=limited)
+
+    with pytest.raises(ExtractionDeferred) as caught:
+        _embedder(fake, UsageScript(_usage())).embed("tree down")
+
+    assert caught.value.resumes_at == NOW + wait
+    assert caught.value.embedding_rate_limited
+
+
+def test_a_budget_block_is_not_an_embedding_rate_limit() -> None:
+    with pytest.raises(ExtractionDeferred) as caught:
+        _embedder(FakeEmbedder(), UsageScript(_usage(today=DAILY))).embed("tree down")
+
+    assert not caught.value.embedding_rate_limited
 
 
 def test_another_embedding_failure_fails_and_counts_the_call() -> None:

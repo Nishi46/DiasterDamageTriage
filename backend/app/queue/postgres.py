@@ -171,6 +171,19 @@ class PostgresQueue:
             )
             session.commit()
 
+    def heartbeat(self, job_id: uuid.UUID, worker_id: str) -> bool:
+        lease = timedelta(seconds=self._settings.queue_lease_s)
+        with self._session_factory() as session:
+            extended = session.scalar(
+                update(QueueJob)
+                .where(_held_by(job_id, worker_id))
+                .values(locked_until=func.now() + lease)
+                .returning(QueueJob.id)
+                .execution_options(synchronize_session=False)
+            )
+            session.commit()
+        return extended is not None
+
     def stats(self) -> dict[str, int]:
         counts = {status.value: 0 for status in JobStatus}
         with self._session_factory() as session:

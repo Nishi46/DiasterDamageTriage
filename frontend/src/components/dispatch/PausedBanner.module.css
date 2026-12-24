@@ -1,0 +1,5 @@
+/* Full width under the header: a flat line, not a card. */
+.banner {
+  border-radius: 0;
+  border-bottom: var(--border-thin) solid var(--color-border);
+}

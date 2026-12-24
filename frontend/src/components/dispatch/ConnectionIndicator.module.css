@@ -1,0 +1,35 @@
+.indicator {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.icon {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+}
+
+.connecting {
+  color: var(--color-text-secondary);
+}
+
+.live {
+  color: var(--color-success);
+}
+
+.reconnecting {
+  color: var(--color-warning);
+}
+
+.offline {
+  color: var(--color-danger);
+}

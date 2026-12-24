@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -7,8 +8,14 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.domain.enums import ExtractionStatus
-from app.domain.extraction_records import NO_MODEL, NewFailedExtraction, NewSucceededExtraction
+from app.domain.enums import ExtractionErrorCode, ExtractionStatus
+from app.domain.extraction_records import (
+    EMBEDDING_RATE_LIMITED_KEY,
+    NO_MODEL,
+    SAVED_GENERATION_KEY,
+    NewFailedExtraction,
+    NewSucceededExtraction,
+)
 from app.extraction.schema import ExtractionOutput
 from app.models.reports import Report, ReportExtraction
 from app.repositories.extraction_repository import ExtractionRepository
@@ -294,3 +301,70 @@ def test_reports_row_untouched(session: Session) -> None:
     session.flush()
 
     assert _snapshot(session, report.id) == before
+
+
+def _saved_row(
+    session: Session, report_id: uuid.UUID, *, error: str, saved: dict[str, Any]
+) -> None:
+    ExtractionRepository(session).insert_failed(
+        NewFailedExtraction(
+            report_id=report_id,
+            model="gemini-2.5-flash",
+            prompt_version="v1",
+            error=error,
+            latency_ms=900,
+            gemini_calls=1,
+            raw_output={SAVED_GENERATION_KEY: saved, EMBEDDING_RATE_LIMITED_KEY: True},
+        )
+    )
+    session.flush()
+
+
+@pytest.mark.parametrize(
+    "prefix", [ExtractionErrorCode.DEFERRED, ExtractionErrorCode.EMBEDDING_FAILED]
+)
+def test_saved_generation_reuses_rows_the_embedding_stopped(
+    session: Session, prefix: ExtractionErrorCode
+) -> None:
+    report = _report(session)
+    _saved_row(session, report.id, error=f"{prefix}: Gemini 429", saved=VALID_OUTPUT)
+
+    saved = ExtractionRepository(session).saved_generation(report.id, "v1")
+
+    assert saved is not None
+    assert saved.output == OUTPUT
+    assert saved.model == "gemini-2.5-flash"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        f"{ExtractionErrorCode.INVALID_OUTPUT}: bad JSON",
+        f"{ExtractionErrorCode.SAFETY_BLOCKED}: blocked",
+        # The prefix must be the whole code, not just the start of one.
+        "DEFERREDX: something else",
+    ],
+)
+def test_saved_generation_ignores_rows_that_failed_for_other_reasons(
+    session: Session, error: str
+) -> None:
+    report = _report(session)
+    _saved_row(session, report.id, error=error, saved=VALID_OUTPUT)
+
+    assert ExtractionRepository(session).saved_generation(report.id, "v1") is None
+
+
+def test_saved_generation_that_no_longer_validates_is_skipped_with_a_warning(
+    session: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    report = _report(session)
+    broken = {**VALID_OUTPUT, "damage_type": "meteor_strike"}
+    _saved_row(
+        session, report.id, error=f"{ExtractionErrorCode.DEFERRED}: Gemini 429", saved=broken
+    )
+
+    with caplog.at_level(logging.WARNING):
+        saved = ExtractionRepository(session).saved_generation(report.id, "v1")
+
+    assert saved is None
+    assert str(report.id) in caplog.text
