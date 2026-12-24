@@ -64,8 +64,8 @@ PURE_EVAL_MODULES = [
     EVALS_DIR / name
     for name in ("dataset.py", "metrics.py", "results.py", "photos.py", "validate.py", "sheet.py")
 ]
-# The storm's pure modules join here once they exist: app/storm/generate.py and checks.py.
-PURE_STORM_MODULES: list[Path] = []
+# The storm's pure modules: the plan generator, the checks and the result types they share.
+PURE_STORM_MODULES = [APP_DIR / "storm" / name for name in ("generate.py", "checks.py", "types.py")]
 EVAL_FORBIDDEN = (*DATABASE_PACKAGES, "app.db")
 
 
