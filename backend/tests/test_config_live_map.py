@@ -81,3 +81,38 @@ def test_non_positive_values_are_rejected(clean_env: pytest.MonkeyPatch, name: s
 
 def test_a_whitespace_dispatcher_password_counts_as_unset() -> None:
     assert Settings(_env_file=None, dispatcher_password="   ").dispatcher_password is None
+
+
+STREAM_DEFAULTS = {
+    "STREAM_POLL_INTERVAL_S": 1,
+    "STREAM_LOOKBACK_S": 5,
+    "STREAM_BATCH_LIMIT": 1000,
+    "STREAM_BUFFER_SIZE": 1000,
+    "STREAM_STATS_INTERVAL_S": 5,
+    "STREAM_HEARTBEAT_S": 15,
+    "STREAM_RETRY_MS": 3000,
+    "STREAM_MAX_SUBSCRIBERS": 50,
+}
+
+
+def test_stream_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in STREAM_DEFAULTS:
+        monkeypatch.delenv(name, raising=False)
+
+    settings = Settings(_env_file=None)
+
+    assert {name: getattr(settings, name.lower()) for name in STREAM_DEFAULTS} == STREAM_DEFAULTS
+
+
+@pytest.mark.parametrize("name", sorted(set(STREAM_DEFAULTS) - {"STREAM_LOOKBACK_S"}))
+def test_stream_settings_must_be_positive(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    monkeypatch.setenv(name, "0")
+
+    with pytest.raises(ValidationError, match=name.lower()):
+        Settings(_env_file=None)
+
+
+def test_stream_lookback_may_be_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("STREAM_LOOKBACK_S", "0")
+
+    assert Settings(_env_file=None).stream_lookback_s == 0

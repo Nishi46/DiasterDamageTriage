@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from app.domain.enums import DamageType, IncidentStatus, LocationSource
 from app.domain.incidents import (
     DefaultPriorityScale,
+    IncidentCounts,
     IncidentFilter,
     IncidentListPage,
     IncidentMapRow,
@@ -43,6 +44,18 @@ def _row(priority: int | None = 50, points: tuple[int, ...] = (), version: int =
     )
 
 
+def _counts(total: int) -> IncidentCounts:
+    return IncidentCounts(
+        total=total,
+        high=total,
+        medium=0,
+        low=0,
+        not_ranked=0,
+        not_ranked_hidden=1,
+        may_be_emergency=0,
+    )
+
+
 @dataclass
 class FakeRepository:
     rows: list[IncidentRow] = field(default_factory=list)
@@ -54,7 +67,11 @@ class FakeRepository:
         self, incident_filter: IncidentFilter, sort: IncidentSort, offset: int, limit: int
     ) -> IncidentListPage:
         self.calls.append(("list", incident_filter, sort, offset, limit))
-        return IncidentListPage(rows=self.rows, total=self.total)
+        return IncidentListPage(rows=self.rows)
+
+    def counts(self, incident_filter: IncidentFilter) -> IncidentCounts:
+        self.calls.append(("counts", incident_filter))
+        return _counts(self.total)
 
     def map(self, incident_filter: IncidentFilter, cap: int) -> IncidentMapRows:
         self.calls.append(("map", incident_filter, cap))
@@ -73,7 +90,10 @@ def test_list_passes_paging_through_and_computes_has_more() -> None:
 
     result = _manager(repo).list(incident_filter, IncidentSort(), offset=2, limit=2)
 
-    assert repo.calls == [("list", incident_filter, IncidentSort(), 2, 2)]
+    assert repo.calls == [
+        ("list", incident_filter, IncidentSort(), 2, 2),
+        ("counts", incident_filter),
+    ]
     assert (result.total, result.offset, result.limit) == (5, 2, 2)
     assert result.has_more is True
 
@@ -141,3 +161,12 @@ def test_map_uses_the_cap_and_adds_bands() -> None:
     assert result.truncated is True
     assert [p.priority_band for p in result.items] == [PriorityBand.HIGH, None]
     assert [p.row for p in result.items] == rows
+
+
+def test_list_carries_the_counts_and_takes_total_from_them() -> None:
+    repo = FakeRepository(rows=[_row()], total=7)
+
+    result = _manager(repo).list(IncidentFilter(), IncidentSort(), offset=0, limit=50)
+
+    assert result.counts == _counts(7)
+    assert result.total == result.counts.total == 7

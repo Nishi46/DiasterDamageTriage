@@ -113,8 +113,17 @@ def test_list_response_shape(client: TestClient, session: Session) -> None:
 
     assert response.status_code == HTTPStatus.OK
     body = response.json()
-    assert set(body) == {"items", "total", "offset", "limit", "has_more"}
+    assert set(body) == {"items", "counts", "total", "offset", "limit", "has_more"}
     assert (body["total"], body["offset"], body["limit"], body["has_more"]) == (1, 0, 50, False)
+    assert body["counts"] == {
+        "total": 1,
+        "high": 1,
+        "medium": 0,
+        "low": 0,
+        "not_ranked": 0,
+        "not_ranked_hidden": 0,
+        "may_be_emergency": 0,
+    }
     item = body["items"][0]
     assert set(item) == {
         "id",

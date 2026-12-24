@@ -13,6 +13,7 @@ from app.domain.enums import (
 )
 from app.domain.incidents import (
     UNCLASSIFIED,
+    IncidentCounts,
     IncidentFilter,
     IncidentSort,
     PriorityReason,
@@ -104,7 +105,7 @@ def test_total_counts_every_match_regardless_of_paging(
     page = repo.list(IncidentFilter(), IncidentSort(), offset=0, limit=2)
 
     assert len(page.rows) == 2
-    assert page.total == 4
+    assert repo.counts(IncidentFilter()).total == 4
 
 
 def test_pages_do_not_overlap(session: Session, repo: IncidentReadRepository) -> None:
@@ -478,3 +479,69 @@ def _only_report_id(session: Session, incident: Incident) -> uuid.UUID:
     return session.scalars(
         select(IncidentReport.report_id).where(IncidentReport.incident_id == incident.id)
     ).one()
+
+
+# --- task 11: counts behind the summary line ---
+
+
+def test_counts_bands_add_up_to_total_and_ignore_paging(
+    session: Session, repo: IncidentReadRepository
+) -> None:
+    for priority in (100, 70, 69, 40, 39, 0, None, None):
+        seed_incident(session, priority=priority)
+    seed_incident(session, priority=90, status=IncidentStatus.MERGED)
+    session.commit()
+
+    counts = repo.counts(IncidentFilter())
+
+    assert (counts.high, counts.medium, counts.low, counts.not_ranked) == (2, 2, 2, 2)
+    assert counts.total == 8
+    assert counts.high + counts.medium + counts.low + counts.not_ranked == counts.total
+    assert counts.not_ranked_hidden == 0
+    assert counts.total == len(repo.list(IncidentFilter(), IncidentSort(), 0, 100).rows)
+
+
+def test_counts_not_ranked_hidden_by_min_priority(
+    session: Session, repo: IncidentReadRepository
+) -> None:
+    for priority in (80, 50, 10, None, None, None):
+        seed_incident(session, priority=priority)
+    seed_incident(session, priority=None, damage_type=DamageType.FLOODING)
+    session.commit()
+    trees = (DamageType.FALLEN_TREE,)
+
+    hidden = repo.counts(IncidentFilter(damage_types=trees, min_priority=40))
+    shown = repo.counts(IncidentFilter(damage_types=trees, min_priority=40, include_unranked=True))
+
+    assert (hidden.total, hidden.not_ranked, hidden.not_ranked_hidden) == (2, 0, 3)
+    assert (hidden.high, hidden.medium, hidden.low) == (1, 1, 0)
+    assert (shown.total, shown.not_ranked, shown.not_ranked_hidden) == (5, 3, 0)
+
+
+def test_counts_may_be_emergency_counts_flagged_incidents(
+    session: Session, repo: IncidentReadRepository
+) -> None:
+    flagged = default_raw_output(people_in_danger=True)
+    seed_incident(
+        session, priority=90, reports=[ReportSpec(extraction_raw_output=flagged), ReportSpec()]
+    )
+    seed_incident(session, priority=None, reports=[ReportSpec(extraction_raw_output=flagged)])
+    # The flag on an unlinked report doesn't count.
+    seed_incident(
+        session,
+        priority=50,
+        reports=[ReportSpec(), ReportSpec(extraction_raw_output=flagged, active=False)],
+    )
+    seed_incident(session, priority=20)
+    session.commit()
+
+    assert repo.counts(IncidentFilter()).may_be_emergency == 2
+    assert repo.counts(IncidentFilter(min_priority=40)).may_be_emergency == 1
+
+
+def test_counts_with_nothing_matching_are_zero(repo: IncidentReadRepository) -> None:
+    counts = repo.counts(IncidentFilter())
+
+    assert counts == IncidentCounts(
+        total=0, high=0, medium=0, low=0, not_ranked=0, not_ranked_hidden=0, may_be_emergency=0
+    )

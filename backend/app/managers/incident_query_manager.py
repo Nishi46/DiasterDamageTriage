@@ -7,6 +7,7 @@ The order always comes from the repository; this layer only adds presentation fi
 from typing import Protocol
 
 from app.domain.incidents import (
+    IncidentCounts,
     IncidentFilter,
     IncidentListItem,
     IncidentListPage,
@@ -26,6 +27,8 @@ class IncidentReader(Protocol):
         self, incident_filter: IncidentFilter, sort: IncidentSort, offset: int, limit: int
     ) -> IncidentListPage: ...
 
+    def counts(self, incident_filter: IncidentFilter) -> IncidentCounts: ...
+
     def map(self, incident_filter: IncidentFilter, cap: int) -> IncidentMapRows: ...
 
 
@@ -41,6 +44,9 @@ class IncidentQueryManager:
         self, incident_filter: IncidentFilter, sort: IncidentSort, offset: int, limit: int
     ) -> IncidentListResult:
         page = self._repository.list(incident_filter, sort, offset, limit)
+        # `total` comes from the counts so the summary line and the paging always agree,
+        # even when a report lands between the two reads.
+        counts = self._repository.counts(incident_filter)
         max_score = self._priority_scale.max_score()
         items = [
             IncidentListItem(
@@ -52,10 +58,11 @@ class IncidentQueryManager:
         ]
         return IncidentListResult(
             items=items,
-            total=page.total,
+            counts=counts,
+            total=counts.total,
             offset=offset,
             limit=limit,
-            has_more=offset + len(items) < page.total,
+            has_more=offset + len(items) < counts.total,
         )
 
     def map(self, incident_filter: IncidentFilter) -> IncidentMapResult:

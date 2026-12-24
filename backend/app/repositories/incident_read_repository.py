@@ -1,7 +1,7 @@
 """Read model for the dispatcher's list and map.
 
-Every query starts from one `matching` CTE so the list, the map (and, in week 2, the
-counts) always agree on which incidents a filter selects. Locations come from the
+Every query starts from one `matching` CTE so the list, the map and the counts always
+agree on which incidents a filter selects. Locations come from the
 incident's cached centroid and, for `location_source`, from the
 `report_effective_locations` view (contract R4), never from `reports.location`.
 
@@ -25,16 +25,20 @@ from sqlalchemy import (
     false,
     func,
     literal,
+    not_,
     or_,
     select,
     true,
 )
 from sqlalchemy.engine import Row
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.domain.enums import DamageType, ExtractionStatus, IncidentStatus, LocationSource
 from app.domain.incidents import (
+    BAND_HIGH_MIN,
+    BAND_MEDIUM_MIN,
     UNCLASSIFIED,
+    IncidentCounts,
     IncidentFilter,
     IncidentListPage,
     IncidentMapRow,
@@ -59,12 +63,45 @@ class IncidentReadRepository:
         self, incident_filter: IncidentFilter, sort: IncidentSort, offset: int, limit: int
     ) -> IncidentListPage:
         matching = _matching(incident_filter)
-        total = self._session.execute(select(func.count()).select_from(matching)).scalar_one()
         query = (
             _list_columns(matching).order_by(*_order_by(matching, sort)).offset(offset).limit(limit)
         )
         rows = [_to_row(row) for row in self._session.execute(query)]
-        return IncidentListPage(rows=rows, total=total)
+        return IncidentListPage(rows=rows)
+
+    def counts(self, incident_filter: IncidentFilter) -> IncidentCounts:
+        """One aggregate over the filter without its priority rule, so the unranked rows
+        that `min_priority` hides can be counted too."""
+        candidates = _matching(incident_filter, apply_priority_rule=False)
+        matches = _priority_condition(candidates.c.priority, incident_filter)
+        priority = candidates.c.priority
+        unranked = priority.is_(None)
+
+        def tally(*conditions: ColumnElement[bool]) -> Any:
+            return func.count().filter(and_(*conditions))
+
+        row = self._session.execute(
+            select(
+                tally(matches).label("total"),
+                tally(matches, priority >= BAND_HIGH_MIN).label("high"),
+                tally(matches, priority >= BAND_MEDIUM_MIN, priority < BAND_HIGH_MIN).label(
+                    "medium"
+                ),
+                tally(matches, priority < BAND_MEDIUM_MIN).label("low"),
+                tally(matches, unranked).label("not_ranked"),
+                tally(not_(matches), unranked).label("not_ranked_hidden"),
+                tally(matches, _people_in_danger(candidates.c.id)).label("may_be_emergency"),
+            ).select_from(candidates)
+        ).one()
+        return IncidentCounts(
+            total=row.total,
+            high=row.high,
+            medium=row.medium,
+            low=row.low,
+            not_ranked=row.not_ranked,
+            not_ranked_hidden=row.not_ranked_hidden,
+            may_be_emergency=row.may_be_emergency,
+        )
 
     def map(self, incident_filter: IncidentFilter, cap: int) -> IncidentMapRows:
         """The `cap` highest-priority located incidents; `truncated` when more matched."""
@@ -100,21 +137,30 @@ class IncidentReadRepository:
         return IncidentMapRows(rows=rows, truncated=len(found) > cap)
 
 
-def _matching(incident_filter: IncidentFilter) -> CTE:
+def _matching(incident_filter: IncidentFilter, *, apply_priority_rule: bool = True) -> CTE:
     conditions: list[ColumnElement[bool]] = [
         Incident.deleted_at.is_(None),
         Incident.status.in_([status.value for status in incident_filter.statuses]),
     ]
     if incident_filter.damage_types:
         conditions.append(_damage_type_condition(incident_filter.damage_types))
-    if incident_filter.min_priority is not None:
-        meets_minimum = Incident.priority >= incident_filter.min_priority
-        conditions.append(
-            or_(meets_minimum, Incident.priority.is_(None))
-            if incident_filter.include_unranked
-            else meets_minimum
-        )
+    if apply_priority_rule:
+        conditions.append(_priority_condition(Incident.priority, incident_filter))
     return select(Incident).where(*conditions).cte("matching")
+
+
+def _priority_condition(
+    priority: ColumnElement[int | None] | InstrumentedAttribute[int | None],
+    incident_filter: IncidentFilter,
+) -> ColumnElement[bool]:
+    if incident_filter.min_priority is None:
+        return true()
+    meets_minimum = priority >= incident_filter.min_priority
+    if incident_filter.include_unranked:
+        return or_(meets_minimum, priority.is_(None))
+    # NULL >= n is NULL, which FILTER and WHERE both treat as false; coalesce so that
+    # NOT(...) in the counts sees the hidden unranked rows as true.
+    return func.coalesce(meets_minimum, false())
 
 
 def _damage_type_condition(damage_types: Sequence[str]) -> ColumnElement[bool]:
@@ -155,6 +201,20 @@ def _current_extraction_raw_output() -> Any:
     )
 
 
+def _people_in_danger(incident_id: ColumnElement[uuid.UUID]) -> ColumnElement[bool]:
+    """Any active report's current extraction says people may be in danger."""
+    flagged = _current_extraction_raw_output()
+    return (
+        select(literal(1))
+        .select_from(_LINKED_REPORTS.join(flagged, true()))
+        .where(
+            _active_reports(incident_id),
+            flagged.c.raw_output["people_in_danger"].astext == "true",
+        )
+        .exists()
+    )
+
+
 def _list_columns(matching: CTE) -> Select[Any]:
     incident_id = matching.c.id
 
@@ -177,16 +237,7 @@ def _list_columns(matching: CTE) -> Select[Any]:
         .scalar_subquery()
     )
 
-    flagged = _current_extraction_raw_output()
-    people_in_danger = (
-        select(literal(1))
-        .select_from(_LINKED_REPORTS.join(flagged, true()))
-        .where(
-            _active_reports(incident_id),
-            flagged.c.raw_output["people_in_danger"].astext == "true",
-        )
-        .exists()
-    )
+    people_in_danger = _people_in_danger(incident_id)
 
     most_precise_source = (
         select(effective_locations.c.source)

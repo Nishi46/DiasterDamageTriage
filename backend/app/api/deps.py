@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from http import HTTPStatus
@@ -20,6 +20,7 @@ from app.managers.config_manager import ConfigManager
 from app.managers.health_manager import HealthManager, QueueStats
 from app.managers.incident_query_manager import IncidentQueryManager
 from app.managers.intake_manager import INTAKE_BUCKET, IntakeManager
+from app.managers.queue_status_manager import QueueStatusManager, RepositoryPauseReader
 from app.media.local import LocalMediaStore
 from app.media.photo import PhotoLimits, PhotoProcessor
 from app.media.store import MediaStore
@@ -27,9 +28,11 @@ from app.priority.rules import PriorityRules
 from app.queue.base import Queue
 from app.queue.postgres import PostgresQueue
 from app.rate_limit import RateLimiter
+from app.repositories.incident_event_repository import IncidentEventFeed
 from app.repositories.incident_read_repository import IncidentReadRepository
 from app.repositories.system_repository import SystemRepository
 from app.security.session_token import SessionTokens
+from app.stream.hub import HubSettings, StreamHub
 
 SessionDep = Annotated[Session, Depends(get_session)]
 
@@ -84,6 +87,14 @@ def get_rate_limiter() -> RateLimiter:
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+Clock = Callable[[], datetime]
+
+
+def get_clock() -> Clock:
+    """The wall clock, as a dependency so tests can move it (the stream's session expiry)."""
+    return _utc_now
 
 
 def get_auth_manager(
@@ -142,6 +153,27 @@ def get_incident_query_manager(
         priority_scale=priority_scale,
         map_cap=settings.map_max_incidents,
     )
+
+
+# --- Live stream (Feature 4) ---
+
+
+def build_stream_hub(settings: Settings, session_factory: sessionmaker[Session]) -> StreamHub:
+    """One per app, built in the lifespan: every `/stream` connection shares its poller."""
+    status = QueueStatusManager(
+        queue_stats=PostgresQueue(session_factory, settings).stats,
+        pause_reader=RepositoryPauseReader(session_factory),
+    )
+    return StreamHub(
+        feed=IncidentEventFeed(session_factory),
+        status=status.status,
+        settings=HubSettings.from_settings(settings),
+    )
+
+
+def get_stream_hub(request: Request) -> StreamHub:
+    hub: StreamHub = request.app.state.stream_hub
+    return hub
 
 
 # --- Report intake and public config (Feature 2) ---
