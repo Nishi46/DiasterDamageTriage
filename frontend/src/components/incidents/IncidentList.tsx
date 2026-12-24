@@ -12,6 +12,8 @@ export interface IncidentListProps {
   selectionOrigin: SelectionOrigin | null
   onSelect: (id: string) => void
   now?: number
+  // Updated tags by incident id, already in words.
+  tags?: ReadonlyMap<string, string>
   ref?: Ref<HTMLDivElement>
 }
 
@@ -27,7 +29,7 @@ function scrollRowIntoView(element: Element | null) {
 
 // A single-select listbox: arrows and j/k move the cursor, Space selects (design, Screen D). The design's
 // "Enter opens the incident" needs the incident page from Feature 7 (task 58); until then Enter selects too.
-export function IncidentList({ items, selectedId, selectionOrigin, onSelect, now, ref }: IncidentListProps) {
+export function IncidentList({ items, selectedId, selectionOrigin, onSelect, now, tags, ref }: IncidentListProps) {
   const baseId = useId()
   const listRef = useRef<HTMLDivElement | null>(null)
   const [cursor, setCursor] = useState<Cursor>({ id: null, selectionAtMove: null })
@@ -117,6 +119,7 @@ export function IncidentList({ items, selectedId, selectionOrigin, onSelect, now
           selected={item.id === selectedId}
           active={focused && item.id === activeId}
           now={now}
+          tag={tags?.get(item.id)}
           onClick={() => {
             select(item.id)
             listRef.current?.focus({ preventScroll: true })

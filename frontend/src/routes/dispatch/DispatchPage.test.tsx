@@ -1,11 +1,15 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as authApi from '../../api/auth'
 import * as incidentsApi from '../../api/incidents'
+import { STREAM_MAX_FAILURES } from '../../api/stream'
 import { toPinFeatures } from '../../components/map/geo'
 import { MapViewFactoryProvider } from '../../components/map/MapViewFactoryContext'
+import { REFRESH_DEBOUNCE_MS } from '../../hooks/useIncidentStream'
 import { sessionKey } from '../../hooks/useSession'
+import { formatClockTime } from '../../lib/incidentLabels'
+import { FakeEventSource } from '../../test/fakeEventSource'
 import { createFakeMapView, fakeFactory, type FakeMapView } from '../../test/fakeMapView'
 import { listPage, makeIncident, makeRanked, toMapPoint } from '../../test/incidentFixtures'
 import { Route, renderWithDispatchProviders, stubConfigFetch, testQueryClient } from '../../test/dispatchHarness'
@@ -154,11 +158,16 @@ describe('DispatchPage', () => {
       await client.invalidateQueries({ queryKey: ['incidents'] })
     })
 
-    await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(1))
-    expect(screen.getByRole('region', { name: 'Incident preview' })).toHaveTextContent(
-      'This incident is no longer in this view.',
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Incident preview' })).toHaveTextContent(
+        'This incident is no longer in this view.',
+      ),
     )
     expect(view.select).toHaveBeenLastCalledWith(null)
+    // Focus is still in the list, so its rows are held until it leaves.
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    act(() => screen.getByRole('listbox').blur())
+    expect(screen.getAllByRole('option')).toHaveLength(1)
   })
 
   it('shows the ranked reasons on the card once Feature 6 fills them', async () => {
@@ -200,5 +209,120 @@ describe('DispatchPage', () => {
     expect(await screen.findByText('Login page')).toBeInTheDocument()
     expect(logout).toHaveBeenCalled()
     expect(client.getQueryData(sessionKey)).toBeUndefined()
+  })
+})
+
+describe('DispatchPage without a stream (jsdom has no EventSource)', () => {
+  it('shows Offline with the time of the last data and a Reconnect button', async () => {
+    serve([A])
+    await renderPage()
+
+    expect(await screen.findByText(/^Offline · data from \d\d:\d\d$/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeInTheDocument()
+    expect(screen.getByTestId('queue-badge')).toHaveTextContent('…')
+  })
+})
+
+describe('DispatchPage with the live stream', () => {
+  const STATS = { pending: 3, processing: 1, done: 120, failed: 2, extraction_paused: false, reason: null, resumes_at: null }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    FakeEventSource.reset()
+    vi.stubGlobal('EventSource', FakeEventSource)
+    vi.spyOn(authApi, 'me').mockResolvedValue({ displayName: 'Sam', expiresAt: '2026-12-23T06:00:00Z' })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  async function renderLive() {
+    const result = await renderPage()
+    act(() => FakeEventSource.latest().emitOpen())
+    return result
+  }
+
+  function emit(name: string, data: unknown) {
+    act(() => FakeEventSource.latest().emit(name, data))
+  }
+
+  it('shows Live, the queue badge and no banner', async () => {
+    serve([A])
+    await renderLive()
+
+    emit('queue.stats', STATS)
+
+    expect(screen.getByText('Live')).toBeInTheDocument()
+    expect(screen.getByTestId('queue-badge')).toHaveTextContent('3 waiting · 2 failed')
+    expect(screen.queryByText(/Extraction is paused/)).not.toBeInTheDocument()
+  })
+
+  it('shows the paused banner for the daily budget only', async () => {
+    serve([A])
+    await renderLive()
+
+    emit('queue.stats', { ...STATS, extraction_paused: true, reason: 'rate_limit', resumes_at: '2026-12-24T17:00:00Z' })
+    expect(screen.queryByText(/Extraction is paused/)).not.toBeInTheDocument()
+
+    emit('queue.stats', { ...STATS, extraction_paused: true, reason: 'daily_budget', resumes_at: '2026-12-24T17:00:00Z' })
+    expect(screen.getByText(/Extraction is paused: daily model limit reached/)).toHaveTextContent(
+      `(about ${formatClockTime('2026-12-24T17:00:00Z')}).`,
+    )
+  })
+
+  it('offline hides the old queue counts and paused banner until fresh stats arrive', async () => {
+    serve([A])
+    await renderLive()
+    emit('queue.stats', { ...STATS, extraction_paused: true, reason: 'daily_budget', resumes_at: null })
+    expect(screen.getByTestId('queue-badge')).toHaveTextContent('3 waiting · 2 failed')
+    expect(screen.getByText(/Extraction is paused/)).toBeInTheDocument()
+
+    for (let i = 0; i < STREAM_MAX_FAILURES; i += 1) act(() => FakeEventSource.latest().emitError())
+
+    expect(screen.getByTestId('queue-badge')).not.toHaveTextContent('waiting')
+    expect(screen.getByTestId('queue-badge')).toHaveAccessibleName('Queue: counts unavailable while offline')
+    expect(screen.queryByText(/Extraction is paused/)).not.toBeInTheDocument()
+
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'Reconnect' }))
+    act(() => FakeEventSource.latest().emitOpen())
+    expect(screen.getByTestId('queue-badge')).not.toHaveTextContent('waiting')
+
+    emit('queue.stats', { ...STATS, pending: 1, failed: 0 })
+    expect(screen.getByTestId('queue-badge')).toHaveTextContent('1 waiting')
+  })
+
+  it('an incident.updated refreshes list and map once, after the debounce', async () => {
+    serve([A])
+    await renderLive()
+    const listCalls = vi.mocked(incidentsApi.listIncidents).mock.calls.length
+    const mapCalls = vi.mocked(incidentsApi.mapIncidents).mock.calls.length
+
+    emit('incident.updated', { incident_id: 'a' })
+    emit('incident.updated', { incident_id: 'b' })
+    await act(() => vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS))
+
+    expect(vi.mocked(incidentsApi.listIncidents).mock.calls.length).toBe(listCalls + 1)
+    expect(vi.mocked(incidentsApi.mapIncidents).mock.calls.length).toBe(mapCalls + 1)
+  })
+
+  it('while the list is held its rows stay still, but the map updates; the pill applies the rest', async () => {
+    serve([A, B])
+    const { view } = await renderLive()
+    act(() => screen.getByRole('listbox').focus())
+
+    const C = makeRanked({ id: 'c', summary: 'Line down on Stanley Blvd.', centroid: { lat: 37.67, lon: -121.86 } })
+    serve([C, A, B])
+    emit('incident.updated', { incident_id: 'c' })
+    await act(() => vi.advanceTimersByTimeAsync(REFRESH_DEBOUNCE_MS))
+
+    await waitFor(() => expect(view.setIncidents).toHaveBeenLastCalledWith([toMapPoint(C), toMapPoint(A), toMapPoint(B)]))
+    expect(screen.getAllByRole('option')).toHaveLength(2)
+    const pill = screen.getByRole('button', { name: '1 update · 1 new High — show' })
+
+    await act(async () => pill.click())
+
+    expect(screen.getAllByRole('option')).toHaveLength(3)
+    expect(option('Line down on Stanley Blvd.')).toHaveTextContent('Updated: new')
   })
 })

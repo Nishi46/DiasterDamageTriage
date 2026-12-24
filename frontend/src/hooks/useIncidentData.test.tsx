@@ -6,7 +6,7 @@ import * as incidentsApi from '../api/incidents'
 import { ApiError } from '../lib/api'
 import { DEFAULT_FILTER } from '../lib/incidentFilter'
 import { listPage, makeIncident, toMapPoint } from '../test/incidentFixtures'
-import { INCIDENT_REFETCH_MS, useIncidentData } from './useIncidentData'
+import { INCIDENT_FALLBACK_POLL_MS, useIncidentData } from './useIncidentData'
 
 function wrapper() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -59,17 +59,19 @@ describe('useIncidentData', () => {
     )
   })
 
-  it(`refetches list and map every ${INCIDENT_REFETCH_MS} ms (week 1, until the stream)`, async () => {
+  it(`polls list and map every ${INCIDENT_FALLBACK_POLL_MS} ms when asked (the stream is offline)`, async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const list = vi.spyOn(incidentsApi, 'listIncidents').mockResolvedValue(listPage([A]))
 
-    const { result } = renderHook(() => useIncidentData(DEFAULT_FILTER), { wrapper: wrapper() })
+    const { result } = renderHook(() => useIncidentData(DEFAULT_FILTER, { pollMs: INCIDENT_FALLBACK_POLL_MS }), {
+      wrapper: wrapper(),
+    })
     await waitFor(() => expect(result.current.list.status).toBe('ready'))
     const listCalls = list.mock.calls.length
     const mapCalls = vi.mocked(incidentsApi.mapIncidents).mock.calls.length
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(INCIDENT_REFETCH_MS)
+      await vi.advanceTimersByTimeAsync(INCIDENT_FALLBACK_POLL_MS)
     })
 
     expect(list.mock.calls.length).toBe(listCalls + 1)
@@ -97,16 +99,45 @@ describe('useIncidentData', () => {
     vi.spyOn(incidentsApi, 'listIncidents').mockResolvedValue(listPage([A]))
     const map = vi.mocked(incidentsApi.mapIncidents)
 
-    const { result } = renderHook(() => useIncidentData(DEFAULT_FILTER), { wrapper: wrapper() })
+    const { result } = renderHook(() => useIncidentData(DEFAULT_FILTER, { pollMs: INCIDENT_FALLBACK_POLL_MS }), {
+      wrapper: wrapper(),
+    })
     await waitFor(() => expect(result.current.map.status).toBe('ready'))
 
     map.mockRejectedValue(new ApiError('Something went wrong.', 500))
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(INCIDENT_REFETCH_MS)
+      await vi.advanceTimersByTimeAsync(INCIDENT_FALLBACK_POLL_MS)
     })
 
     await waitFor(() => expect(result.current.map.status).toBe('error'))
     expect(result.current.map.points.map((p) => p.id)).toEqual(['a'])
     expect(result.current.list.status).toBe('ready')
+  })
+
+  it('does not poll by default: the stream drives refreshes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const list = vi.spyOn(incidentsApi, 'listIncidents').mockResolvedValue(listPage([A]))
+
+    const { result } = renderHook(() => useIncidentData(DEFAULT_FILTER), { wrapper: wrapper() })
+    await waitFor(() => expect(result.current.list.status).toBe('ready'))
+    const listCalls = list.mock.calls.length
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(INCIDENT_FALLBACK_POLL_MS * 3)
+    })
+
+    expect(list.mock.calls.length).toBe(listCalls)
+  })
+
+  it('counts loaded pages', async () => {
+    vi.spyOn(incidentsApi, 'listIncidents').mockImplementation(async ({ offset }) =>
+      listPage(offset === 0 ? [A, B] : [C], { offset, limit: 50, total: 3 }),
+    )
+    const { result } = renderHook(() => useIncidentData(DEFAULT_FILTER), { wrapper: wrapper() })
+    await waitFor(() => expect(result.current.list.pageCount).toBe(1))
+
+    act(() => result.current.list.showMore())
+
+    await waitFor(() => expect(result.current.list.pageCount).toBe(2))
   })
 })
