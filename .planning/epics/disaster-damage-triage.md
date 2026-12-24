@@ -1,7 +1,7 @@
 # Epic: disaster-damage-triage
 
 **Created**: 2026-12-22
-**Status**: in progress (Feature 1 done)
+**Status**: in progress (Features 1, 5 and 6 done; 2–4 week-1 slice merged)
 **Owner**: Nishi
 
 ---
@@ -29,8 +29,8 @@ After a storm, duplicate and vague damage reports hide what a public works crew 
 | 2 | Report intake | building | [spec](../specs/report-intake.md) | [plan](../plans/report-intake.md) | #1 |
 | 3 | Extraction worker | building | [spec](../specs/extraction-worker.md) | [plan](../plans/extraction-worker.md) | #2 |
 | 4 | Live map and incident list | building | [spec](../specs/live-map.md) | [plan](../plans/live-map.md) | #3 |
-| 5 | Merge engine | building | [spec](../specs/merge-engine.md) | [plan](../plans/merge-engine.md) | #3 |
-| 6 | Priority rules | building | [spec](../specs/priority-rules.md) | [plan](../plans/priority-rules.md) | #5 |
+| 5 | Merge engine | done | [spec](../specs/merge-engine.md) | [plan](../plans/merge-engine.md) | #3 |
+| 6 | Priority rules | done | [spec](../specs/priority-rules.md) | [plan](../plans/priority-rules.md) | #5 |
 | 7 | Incident detail with undo and split | spec | [spec](../specs/incident-detail.md) | — | #4, #6 |
 | 8 | Work order approval | spec | [spec](../specs/work-order.md) | — | #7 |
 | 9 | Evals and storm simulator | spec | [spec](../specs/evals-and-storm-simulator.md) | — | #3, #5, #6 |
