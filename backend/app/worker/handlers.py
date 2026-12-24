@@ -100,6 +100,17 @@ class ExtractReportHandler:
         if result.outcome in _COMPLETED:
             logger.info("Job %s (report %s): %s", job.id, report_id, result.outcome)
             self._queue.complete(job.id, self._worker_id)
+        elif result.outcome is ExtractionOutcome.FAILED and result.ends_job:
+            # Retrying can't fix a rejected key and would only spend quota and attempts.
+            logger.error(
+                "Job %s (report %s) failed without retrying: the model provider rejected the "
+                "API key, so the report is placed unclassified. Fix GEMINI_API_KEY and restart "
+                "the worker. %s",
+                job.id,
+                report_id,
+                result.queue_error,
+            )
+            self._queue.fail(job.id, self._worker_id, result.queue_error, final=True)
         elif result.outcome is ExtractionOutcome.FAILED:
             logger.warning(
                 "Job %s (report %s) attempt %d of %d failed: %s",
@@ -112,9 +123,12 @@ class ExtractReportHandler:
             self._fail(job, result.queue_error)
         elif result.outcome is ExtractionOutcome.LEASE_LOST:
             logger.warning("Job %s lost its lease; another worker owns it now", job.id)
+        elif result.deferred_until is not None:
+            reason = f"DEFERRED ({result.pause_reason}) until {result.deferred_until.isoformat()}"
+            logger.info("Job %s (report %s): %s", job.id, report_id, reason)
+            self._queue.defer(job.id, self._worker_id, result.deferred_until, reason)
         else:
-            # DEFERRED needs Queue.defer, which arrives with the budget guard in week 2.
-            self._fail(job, f"DEFERRED until {result.deferred_until}: queue has no defer yet")
+            self._fail(job, f"{result.outcome}: no time to resume at")
 
     def _place_if_final(self, job: Job, report_id: uuid.UUID) -> None:
         """On the last attempt, place the report unclassified so it never vanishes."""

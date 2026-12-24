@@ -24,10 +24,12 @@ EXTRACTION_VALUES: list[tuple[type[StrEnum], list[str]]] = [
             "REPLAY_CACHE_MISS",
             "NO_MODEL_AVAILABLE",
             "MODEL_REQUEST_REJECTED",
+            "MODEL_AUTH_REJECTED",
             "SAFETY_BLOCKED",
             "INVALID_OUTPUT",
             "EMBEDDING_FAILED",
             "EMBEDDING_DIMENSION_MISMATCH",
+            "DEFERRED",
         ],
     ),
 ]

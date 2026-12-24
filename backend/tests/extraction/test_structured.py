@@ -1,13 +1,15 @@
 import copy
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
-from app.domain.enums import ExtractionErrorCode
-from app.extraction.model_calls import SingleModelCaller
+from app.domain.enums import ExtractionErrorCode, ExtractionPauseReason
+from app.extraction.model_calls import ExtractionDeferred, RoutedReply, SingleModelCaller
 from app.extraction.providers.base import (
     ModelRateLimited,
+    ModelReply,
     ModelRequest,
     ModelRequestRejected,
     ModelSafetyBlocked,
@@ -155,3 +157,44 @@ def test_non_gemini_model_counts_no_gemini_calls() -> None:
     extractor = StructuredExtractor(SingleModelCaller(model, counts_as_gemini=False))
 
     assert extractor.extract(_request()).gemini_calls == 0
+
+
+class _AnswersThenDefers:
+    """Answers the first call with invalid JSON; the budget guard then blocks the repair."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def generate(self, request: ModelRequest, *, prefer: str | None = None) -> RoutedReply:
+        self.calls += 1
+        if self.calls == 1:
+            return RoutedReply(ModelReply(text="{bad", model="gemini-2.5-flash"), gemini_calls=1)
+        raise ExtractionDeferred(ExtractionPauseReason.DAILY_BUDGET, RESUMES_AT)
+
+
+RESUMES_AT = datetime(2026, 12, 24, tzinfo=UTC)
+
+
+def test_a_repair_the_guard_blocks_still_counts_the_first_call() -> None:
+    caller = _AnswersThenDefers()
+
+    with pytest.raises(ExtractionDeferred) as caught:
+        StructuredExtractor(caller).extract(_request())
+
+    assert caller.calls == 2
+    assert caught.value.gemini_calls == 1
+    assert caught.value.model == "gemini-2.5-flash"
+    assert caught.value.reason is ExtractionPauseReason.DAILY_BUDGET
+    assert caught.value.resumes_at == RESUMES_AT
+
+
+def test_a_first_call_the_guard_blocks_counts_nothing() -> None:
+    class Blocked:
+        def generate(self, request: ModelRequest, *, prefer: str | None = None) -> RoutedReply:
+            raise ExtractionDeferred(ExtractionPauseReason.RATE_LIMIT, RESUMES_AT)
+
+    with pytest.raises(ExtractionDeferred) as caught:
+        StructuredExtractor(Blocked()).extract(_request())
+
+    assert caught.value.gemini_calls == 0
+    assert caught.value.model is None

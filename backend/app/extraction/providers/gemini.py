@@ -17,6 +17,7 @@ from app.domain.enums import ExtractionErrorCode
 from app.extraction.providers.base import (
     EMBEDDING_DIMENSIONS,
     EmbeddingFailed,
+    ModelAuthRejected,
     ModelError,
     ModelRateLimited,
     ModelReply,
@@ -28,6 +29,10 @@ from app.extraction.providers.base import (
 
 _RATE_LIMIT_STATUS = "RESOURCE_EXHAUSTED"
 _RETRY_INFO_TYPE = "type.googleapis.com/google.rpc.RetryInfo"
+_ERROR_INFO_TYPE = "type.googleapis.com/google.rpc.ErrorInfo"
+_AUTH_STATUS_CODES = frozenset({401, 403})
+# Gemini answers a wrong key with 400 INVALID_ARGUMENT, so the reason tells it apart.
+_API_KEY_INVALID = "API_KEY_INVALID"
 _DURATION = re.compile(r"^(\d+(?:\.\d+)?)s$")
 _SAFETY_FINISH_REASONS = frozenset(
     {
@@ -73,12 +78,23 @@ def _retry_delay_s(details: Any) -> float | None:
     return None
 
 
+def _error_reasons(details: Any) -> set[str]:
+    error = details.get("error", details) if isinstance(details, dict) else {}
+    return {
+        str(item.get("reason"))
+        for item in (error.get("details", []) if isinstance(error, dict) else [])
+        if isinstance(item, dict) and item.get("@type") == _ERROR_INFO_TYPE
+    }
+
+
 def map_api_error(err: errors.APIError, *, model: str) -> ModelError:
     message = f"Gemini {err.code} {err.status}: {err.message}"
     if err.code == 429 or err.status == _RATE_LIMIT_STATUS:
         return ModelRateLimited(message, model=model, retry_after_s=_retry_delay_s(err.details))
     if err.code >= 500:
         return ModelUnavailable(message, model=model)
+    if err.code in _AUTH_STATUS_CODES or _API_KEY_INVALID in _error_reasons(err.details):
+        return ModelAuthRejected(message, model=model)
     return ModelRequestRejected(message, model=model)
 
 
@@ -170,7 +186,18 @@ class GeminiEmbedder:
                 ),
             )
         except errors.APIError as err:
-            raise EmbeddingFailed(str(map_api_error(err, model=self._model)), self._model) from err
+            mapped = map_api_error(err, model=self._model)
+            code = (
+                mapped.code
+                if isinstance(mapped, ModelAuthRejected)
+                else ExtractionErrorCode.EMBEDDING_FAILED
+            )
+            raise EmbeddingFailed(
+                str(mapped),
+                self._model,
+                code,
+                rate_limited=isinstance(mapped, ModelRateLimited),
+            ) from err
         except httpx.TransportError as err:
             raise EmbeddingFailed(
                 str(_map_transport_error(err, model=self._model)), self._model

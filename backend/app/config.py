@@ -19,6 +19,10 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from app.domain.enums import EmbeddingProvider, ExtractionMode
 from app.domain.geo import BBox, LonLat
 
+# The packaged rules file (Feature 6), resolved from this file so the working directory
+# doesn't matter. Settings only point at it; each composition root loads and checks it.
+DEFAULT_PRIORITY_RULES_PATH = Path(__file__).resolve().parent / "priority" / "rules.yaml"
+
 
 def _default_worker_id() -> str:
     return f"{socket.gethostname()}-{os.getpid()}"
@@ -60,8 +64,27 @@ class Settings(BaseSettings):
     gemini_model: str = Field(default="gemini-3.5-flash-lite", min_length=1)
     gemini_embedding_model: str = Field(default="gemini-embedding-001", min_length=1)
     model_timeout_s: PositiveFloat = 30
+    # Kept below the free tier's real limits, which Google changes; counted in the database.
+    gemini_daily_request_budget: PositiveInt = 200
+    gemini_rpm: PositiveInt = 8
     embedding_provider: EmbeddingProvider = EmbeddingProvider.GEMINI
     worker_concurrency: PositiveInt = 2
+    # D9: a succeeded extraction below this is placed as unclassified (Feature 9 tunes it).
+    extraction_min_confidence: float = Field(default=0.4, ge=0, le=1)
+
+    # Ranking rules (Feature 6). `recompute` rescores open incidents a chunk at a time.
+    priority_rules_path: Path = DEFAULT_PRIORITY_RULES_PATH
+    priority_recompute_chunk_size: PositiveInt = 200
+    priority_recompute_max_chunks: PositiveInt = 500
+
+    # Merge engine (Feature 5; Feature 9 tunes them). Confidence uses the D9 setting above.
+    merge_max_distance_m: PositiveFloat = 150
+    merge_time_window_h: PositiveFloat = 12
+    merge_min_similarity: float = Field(default=0.75, gt=0, le=1)
+    merge_allow_incident_merge: bool = True
+    merge_min_radius_m: PositiveFloat = 10
+    # The candidate search keeps only this many members, nearest first.
+    merge_max_candidates: PositiveInt = 200
 
     # Report intake (Feature 2). Town defaults are Pleasanton (contracts D1). The comma lists
     # use NoDecode, because pydantic-settings would otherwise expect JSON.

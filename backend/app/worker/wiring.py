@@ -1,7 +1,8 @@
 """Composition root: builds the worker and everything it uses from settings.
 
-Features 5 and 6 replace the placeholder merge and priority managers here. Week 2 swaps
-`SingleModelCaller` for the `ModelRouter` (budget guard, Ollama fallback) here too.
+The merge manager (Feature 5) ranks through the rule-based priority manager (Feature 6),
+whose rules file is checked here at start. Live mode routes model calls through
+`ModelRouter` (the Gemini budget guard); week 3 adds Ollama to it here.
 """
 
 import logging
@@ -12,9 +13,15 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import MediaStoreKind, Settings, WorkerSettingsError, check_worker_settings
 from app.db.session import get_session_factory
 from app.domain.enums import ExtractionMode
-from app.domain.placement import IncidentPipeline
+from app.extraction.budget import RATE_WINDOW, BudgetGuard, GeminiUsage
 from app.extraction.inputs import NullTranscriptReader, ReportInputLoader
-from app.extraction.model_calls import SingleModelCaller
+from app.extraction.model_calls import (
+    EmbeddingCaller,
+    ModelCaller,
+    SingleEmbeddingCaller,
+    SingleModelCaller,
+)
+from app.extraction.model_router import GuardedEmbedder, ModelRouter, UsageReader
 from app.extraction.prompts import load_prompt
 from app.extraction.providers.base import (
     Embedder,
@@ -27,15 +34,16 @@ from app.extraction.providers.base import (
 from app.extraction.providers.gemini import GeminiEmbedder, GeminiVisionModel, make_client
 from app.extraction.structured import StructuredExtractor
 from app.managers.extraction_manager import ExtractionManager
-from app.managers.incident_pipeline import (
-    DefaultIncidentPipeline,
-    NoopPriorityManager,
-    StandaloneMergeManager,
-)
+from app.managers.incident_pipeline import DefaultIncidentPipeline
+from app.managers.merge_manager import SpatialMergeManager
+from app.managers.placement_protocols import IncidentPipeline
+from app.managers.priority_manager import DefaultPriorityManager
 from app.media.local import LocalMediaStore
 from app.media.store import MediaStore
+from app.priority.rules import PriorityRulesError, load_rules
 from app.queue.postgres import PostgresQueue
 from app.queue.topics import EXTRACT_REPORT_TOPIC
+from app.repositories.gemini_usage_repository import GeminiUsageRepository
 from app.worker.handlers import ExtractReportHandler
 from app.worker.main import Worker
 
@@ -91,8 +99,50 @@ def build_media_store(settings: Settings) -> MediaStore:
     )
 
 
-def build_pipeline() -> IncidentPipeline:
-    return DefaultIncidentPipeline(StandaloneMergeManager(), NoopPriorityManager())
+def build_priority_manager(settings: Settings) -> DefaultPriorityManager:
+    """An invalid rules file stops the worker at start (exit 2), naming the field."""
+    try:
+        rules = load_rules(settings.priority_rules_path)
+    except PriorityRulesError as err:
+        raise WorkerSettingsError(f"Invalid priority rules: {err}") from err
+    return DefaultPriorityManager(rules, settings.extraction_min_confidence)
+
+
+def build_pipeline(settings: Settings) -> IncidentPipeline:
+    return DefaultIncidentPipeline(SpatialMergeManager(settings, build_priority_manager(settings)))
+
+
+def _gemini_usage_reader(session_factory: sessionmaker[Session]) -> UsageReader:
+    def gemini_usage() -> GeminiUsage:
+        with session_factory() as session:
+            return GeminiUsageRepository(session).usage(RATE_WINDOW)
+
+    return gemini_usage
+
+
+def _budget_guard(settings: Settings) -> BudgetGuard:
+    return BudgetGuard(daily_budget=settings.gemini_daily_request_budget, rpm=settings.gemini_rpm)
+
+
+def build_model_caller(
+    settings: Settings, *, session_factory: sessionmaker[Session], vision: VisionModel
+) -> ModelCaller:
+    if settings.extraction_mode is ExtractionMode.REPLAY:
+        return SingleModelCaller(vision)
+    return ModelRouter(
+        gemini=vision, guard=_budget_guard(settings), usage=_gemini_usage_reader(session_factory)
+    )
+
+
+def build_embedding_caller(
+    settings: Settings, *, session_factory: sessionmaker[Session], embedder: Embedder
+) -> EmbeddingCaller:
+    """Embeddings pass the same budget guard as generation and count against it."""
+    if settings.extraction_mode is ExtractionMode.REPLAY:
+        return SingleEmbeddingCaller(embedder)
+    return GuardedEmbedder(
+        gemini=embedder, guard=_budget_guard(settings), usage=_gemini_usage_reader(session_factory)
+    )
 
 
 def build_manager(
@@ -106,10 +156,14 @@ def build_manager(
         session_factory=session_factory,
         settings=settings,
         prompt=load_prompt(settings.prompt_version),
-        extractor=StructuredExtractor(SingleModelCaller(providers.vision)),
-        embedder=providers.embedder,
+        extractor=StructuredExtractor(
+            build_model_caller(settings, session_factory=session_factory, vision=providers.vision)
+        ),
+        embedder=build_embedding_caller(
+            settings, session_factory=session_factory, embedder=providers.embedder
+        ),
         inputs=ReportInputLoader(media, NullTranscriptReader()),
-        pipeline=build_pipeline(),
+        pipeline=build_pipeline(settings),
     )
 
 

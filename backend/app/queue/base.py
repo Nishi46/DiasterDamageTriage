@@ -39,8 +39,14 @@ class Queue(Protocol):
         """Mark the job done. Ignored unless `worker_id` still holds the job."""
         ...
 
-    def fail(self, job_id: uuid.UUID, worker_id: str, error: str) -> None:
-        """Schedule a retry, or mark the job failed when attempts are used up."""
+    def fail(self, job_id: uuid.UUID, worker_id: str, error: str, *, final: bool = False) -> None:
+        """Schedule a retry, or mark the job failed when attempts are used up. `final` marks
+        it failed at once, for an error no retry can fix (a rejected API key)."""
+        ...
+
+    def defer(self, job_id: uuid.UUID, worker_id: str, run_at: datetime, reason: str) -> None:
+        """Put a held job back to pending until `run_at` without spending an attempt.
+        Ignored unless `worker_id` still holds the job."""
         ...
 
     def stats(self) -> dict[str, int]:

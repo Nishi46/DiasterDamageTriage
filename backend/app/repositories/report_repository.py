@@ -3,8 +3,7 @@
 import uuid
 from datetime import datetime
 
-from geoalchemy2 import Geography
-from sqlalchemy import Boolean, Row, Text, and_, cast, func, insert, literal, select, true
+from sqlalchemy import Boolean, Row, Text, and_, cast, insert, literal, select, true
 from sqlalchemy.orm import Session
 
 from app.domain.enums import DamageType, ExtractionStatus, JobStatus, LocationSource
@@ -13,6 +12,7 @@ from app.domain.report_status import StatusFacts
 from app.models.queue_jobs import QueueJob
 from app.models.reports import Report, ReportExtraction
 from app.queue.topics import EXTRACT_REPORT_TOPIC
+from app.repositories.shared_sql import CURRENT_EXTRACTION_ORDER, geography_point
 
 _RECEIPT_COLUMNS = (
     Report.id,
@@ -50,10 +50,7 @@ class ReportRepository:
             "submitted_at": report.submitted_at,
         }
         if report.point is not None:
-            values["location"] = cast(
-                func.ST_SetSRID(func.ST_MakePoint(report.point.lon, report.point.lat), 4326),
-                Geography(geometry_type="POINT", srid=4326),
-            )
+            values["location"] = geography_point(report.point)
         if report.received_at is not None:
             values["received_at"] = report.received_at
         row = self._session.execute(
@@ -92,7 +89,7 @@ class ReportRepository:
                 ReportExtraction.report_id == report.c.id,
                 ReportExtraction.status == ExtractionStatus.SUCCEEDED,
             )
-            .order_by(ReportExtraction.created_at.desc(), ReportExtraction.id.desc())
+            .order_by(*CURRENT_EXTRACTION_ORDER)
             .limit(1)
             .lateral("extraction")
         )

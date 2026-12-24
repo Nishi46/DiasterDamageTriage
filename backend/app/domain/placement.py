@@ -1,16 +1,12 @@
 """The hand-off from extraction to incident placement (Feature 3 spec, "Hand-off").
 
-The worker calls `IncidentPipeline.place_report` inside the transaction that saves the
-extraction. Features 5 and 6 replace the placeholder `MergeManager` and `PriorityManager`
-in `app/worker/wiring.py`; the worker itself doesn't change.
+Plain result types only. The session-taking protocols (`IncidentPipeline`, `MergeManager`,
+`PriorityManager`) live in `app/managers/placement_protocols.py`, so the domain never
+depends on SQLAlchemy.
 """
 
 import uuid
-from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
-
-from sqlalchemy.orm import Session
 
 from app.domain.enums import EventKind, LocationSource
 from app.domain.geo import LonLat
@@ -30,20 +26,7 @@ class EffectiveLocation:
     source: LocationSource
 
 
-class IncidentPipeline(Protocol):
-    def place_report(
-        self, session: Session, report_id: uuid.UUID, extraction_id: uuid.UUID | None
-    ) -> PlacementResult:
-        """Place the report in an incident. `extraction_id=None` places it unclassified
-        after its final failed attempt. Runs in the caller's transaction; never commits."""
-        ...
-
-
-class MergeManager(Protocol):
-    def place(
-        self, session: Session, report_id: uuid.UUID, extraction_id: uuid.UUID | None
-    ) -> PlacementResult: ...
-
-
-class PriorityManager(Protocol):
-    def recalculate(self, session: Session, incident_ids: Sequence[uuid.UUID]) -> None: ...
+def is_low_confidence(confidence: float, min_confidence: float) -> bool:
+    """D9: below `EXTRACTION_MIN_CONFIDENCE` the extraction's type isn't trusted, so the
+    report is placed unclassified. Exactly at the threshold keeps the type."""
+    return confidence < min_confidence

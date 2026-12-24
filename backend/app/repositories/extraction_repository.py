@@ -21,6 +21,7 @@ from app.domain.extraction_records import (
 )
 from app.extraction.schema import ExtractionOutput
 from app.models.reports import Report, ReportExtraction
+from app.repositories.shared_sql import CURRENT_EXTRACTION_ORDER
 
 _STORED_COLUMNS = (
     ReportExtraction.id,
@@ -109,7 +110,7 @@ class ExtractionRepository:
                 ReportExtraction.prompt_version == prompt_version,
                 ReportExtraction.embedding_model == embedding_model,
             )
-            .order_by(ReportExtraction.created_at.desc(), ReportExtraction.id)
+            .order_by(*CURRENT_EXTRACTION_ORDER)
             .limit(1)
         ).one_or_none()
         return None if row is None else _stored(row)
@@ -119,7 +120,7 @@ class ExtractionRepository:
         row = self._session.execute(
             _succeeded()
             .where(ReportExtraction.report_id == report_id)
-            .order_by(ReportExtraction.created_at.desc(), ReportExtraction.id)
+            .order_by(*CURRENT_EXTRACTION_ORDER)
             .limit(1)
         ).one_or_none()
         return None if row is None else _stored(row)

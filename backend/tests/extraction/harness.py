@@ -11,19 +11,26 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
 from app.domain.enums import ExtractionMode
-from app.domain.placement import IncidentPipeline
 from app.extraction.inputs import NullTranscriptReader, ReportInputLoader
-from app.extraction.model_calls import SingleModelCaller
+from app.extraction.model_calls import (
+    EmbeddingCaller,
+    ModelCaller,
+    SingleEmbeddingCaller,
+    SingleModelCaller,
+)
 from app.extraction.prompts import load_prompt
 from app.extraction.structured import StructuredExtractor
 from app.managers.extraction_manager import ExtractionManager, ExtractionResult
-from app.managers.incident_pipeline import (
-    DefaultIncidentPipeline,
-    NoopPriorityManager,
-    StandaloneMergeManager,
-)
+from app.managers.incident_pipeline import DefaultIncidentPipeline
+from app.managers.placement_protocols import IncidentPipeline
 from app.models.reports import Report
-from tests.extraction.fakes import FakeEmbedder, FakeVisionModel, MemoryMediaStore
+from tests.extraction.fakes import (
+    FakeEmbedder,
+    FakeVisionModel,
+    MemoryMediaStore,
+    StandaloneMergeManager,
+    UnrankedPriority,
+)
 from tests.factories import make_report
 
 PHOTOS = Path(__file__).resolve().parent.parent / "fixtures" / "photos"
@@ -63,8 +70,14 @@ class Harness:
             return session.scalar(select(func.count()).select_from(model).where(*where)) or 0
 
 
-def default_pipeline() -> DefaultIncidentPipeline:
-    return DefaultIncidentPipeline(StandaloneMergeManager(), NoopPriorityManager())
+def default_pipeline(settings: Settings | None = None) -> DefaultIncidentPipeline:
+    settings = settings or Settings(_env_file=None)
+    """Never merges, so extraction tests can count one incident per report."""
+    return DefaultIncidentPipeline(
+        StandaloneMergeManager(
+            min_confidence=settings.extraction_min_confidence, priority=UnrankedPriority()
+        )
+    )
 
 
 def make_harness(
@@ -75,6 +88,8 @@ def make_harness(
     mode: ExtractionMode = ExtractionMode.LIVE,
     embedding_model: str = "gemini-embedding-001",
     pipeline: IncidentPipeline | None = None,
+    caller: ModelCaller | None = None,
+    embedding_caller: EmbeddingCaller | None = None,
 ) -> Harness:
     settings = Settings(
         _env_file=None,
@@ -89,10 +104,10 @@ def make_harness(
         session_factory=session_factory,
         settings=settings,
         prompt=load_prompt(settings.prompt_version),
-        extractor=StructuredExtractor(SingleModelCaller(model)),
-        embedder=embedder,
+        extractor=StructuredExtractor(caller or SingleModelCaller(model)),
+        embedder=embedding_caller or SingleEmbeddingCaller(embedder),
         inputs=ReportInputLoader(media, NullTranscriptReader()),
-        pipeline=pipeline or default_pipeline(),
+        pipeline=pipeline or default_pipeline(settings),
     )
     return Harness(manager, model, embedder, media, session_factory)
 

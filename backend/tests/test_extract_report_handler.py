@@ -1,3 +1,4 @@
+import logging
 import threading
 import uuid
 from datetime import UTC, datetime
@@ -6,7 +7,7 @@ from typing import Any
 import pytest
 from sqlalchemy.orm import Session
 
-from app.domain.enums import ExtractionErrorCode, JobStatus
+from app.domain.enums import ExtractionErrorCode, ExtractionPauseReason, JobStatus
 from app.managers.extraction_manager import ExtractionOutcome, ExtractionResult
 from app.queue.base import Job
 from app.worker.handlers import ExtractReportHandler
@@ -17,6 +18,8 @@ WORKER_ID = "worker-test"
 class RecordingQueue:
     def __init__(self) -> None:
         self.calls: list[tuple[str, uuid.UUID, str, str | None]] = []
+        self.final_fails: list[uuid.UUID] = []
+        self.deferred_until: list[datetime] = []
 
     def enqueue(
         self, session: Session, topic: str, payload: dict[str, Any], dedupe_key: str
@@ -29,8 +32,14 @@ class RecordingQueue:
     def complete(self, job_id: uuid.UUID, worker_id: str) -> None:
         self.calls.append(("complete", job_id, worker_id, None))
 
-    def fail(self, job_id: uuid.UUID, worker_id: str, error: str) -> None:
+    def fail(self, job_id: uuid.UUID, worker_id: str, error: str, *, final: bool = False) -> None:
         self.calls.append(("fail", job_id, worker_id, error))
+        if final:
+            self.final_fails.append(job_id)
+
+    def defer(self, job_id: uuid.UUID, worker_id: str, run_at: datetime, reason: str) -> None:
+        self.calls.append(("defer", job_id, worker_id, reason))
+        self.deferred_until.append(run_at)
 
     def stats(self) -> dict[str, int]:
         raise NotImplementedError
@@ -187,16 +196,69 @@ def test_unexpected_exception_fails_with_its_class_name() -> None:
     assert "database went away" in error
 
 
-def test_deferred_without_queue_support_fails_the_attempt() -> None:
-    # Week 1 has no Queue.defer; nothing defers yet, but a stray DEFERRED must not be lost.
-    queue, _, _ = _handle(
-        ExtractionResult(outcome=ExtractionOutcome.DEFERRED, deferred_until=datetime.now(UTC))
+def test_deferred_outcome_defers_the_job_until_the_pause_ends() -> None:
+    until = datetime(2026, 12, 24, tzinfo=UTC)
+
+    queue, _, job = _handle(
+        ExtractionResult(
+            outcome=ExtractionOutcome.DEFERRED,
+            deferred_until=until,
+            pause_reason=ExtractionPauseReason.DAILY_BUDGET,
+        )
     )
 
-    error = queue.calls[0][3]
+    [(kind, job_id, worker_id, reason)] = queue.calls
+    assert (kind, job_id, worker_id) == ("defer", job.id, WORKER_ID)
+    assert queue.deferred_until == [until]
+    assert reason is not None
+    assert "daily_budget" in reason
+    assert "2026-12-24T00:00:00+00:00" in reason
+
+
+def test_deferred_without_a_time_fails_the_attempt_instead() -> None:
+    # Can't happen from the manager, but a DEFERRED with nowhere to go must not be lost.
+    queue, _, _ = _handle(ExtractionResult(outcome=ExtractionOutcome.DEFERRED))
+
     assert queue.calls[0][0] == "fail"
-    assert error is not None
-    assert error.startswith("DEFERRED")
+    assert queue.final_fails == []
+
+
+def test_ordinary_failures_leave_retries_to_the_queue() -> None:
+    queue, _, _ = _handle(
+        ExtractionResult(
+            outcome=ExtractionOutcome.FAILED,
+            error_code=ExtractionErrorCode.INVALID_OUTPUT,
+            error_message="bad json twice",
+        )
+    )
+
+    assert queue.final_fails == []
+
+
+def test_rejected_key_fails_the_job_at_once_and_says_so(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    result = ExtractionResult(
+        outcome=ExtractionOutcome.FAILED,
+        error_code=ExtractionErrorCode.MODEL_AUTH_REJECTED,
+        error_message="Gemini 403 PERMISSION_DENIED: key reported as leaked",
+    )
+
+    with caplog.at_level(logging.ERROR):
+        queue, _, job = _handle(result, attempts=1)
+
+    assert queue.final_fails == [job.id]
+    assert queue.calls == [
+        (
+            "fail",
+            job.id,
+            WORKER_ID,
+            "MODEL_AUTH_REJECTED: Gemini 403 PERMISSION_DENIED: key reported as leaked",
+        )
+    ]
+    [record] = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert "GEMINI_API_KEY" in record.getMessage()
+    assert "without retrying" in record.getMessage()
 
 
 def test_crash_before_the_last_attempt_does_not_place() -> None:

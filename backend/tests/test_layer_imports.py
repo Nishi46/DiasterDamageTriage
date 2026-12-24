@@ -1,0 +1,57 @@
+"""Layering guards: the domain stays free of the database, and the
+`report_effective_locations` view stub is defined once (review Q6, Q7)."""
+
+import ast
+from pathlib import Path
+
+import pytest
+
+APP_DIR = Path(__file__).resolve().parent.parent / "app"
+DOMAIN_MODULES = sorted((APP_DIR / "domain").glob("*.py"))
+DATABASE_PACKAGES = ("sqlalchemy", "geoalchemy2", "psycopg", "app.models", "app.repositories")
+
+
+def _imported_modules(path: Path) -> set[str]:
+    modules: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            modules.add(node.module)
+    return modules
+
+
+def _is_database_module(module: str) -> bool:
+    return any(module == p or module.startswith(f"{p}.") for p in DATABASE_PACKAGES)
+
+
+@pytest.mark.parametrize("path", DOMAIN_MODULES, ids=lambda p: p.name)
+def test_domain_module_does_not_import_the_database(path: Path) -> None:
+    offending = {m for m in _imported_modules(path) if _is_database_module(m)}
+    assert offending == set()
+
+
+def test_the_effective_locations_view_is_declared_once() -> None:
+    declaring = sorted(
+        path.relative_to(APP_DIR).as_posix()
+        for path in APP_DIR.rglob("*.py")
+        if '"report_effective_locations"' in path.read_text()
+    )
+    assert declaring == ["repositories/shared_sql.py"]
+
+
+# The scoring modules are pure; only the commands (composition roots) touch the database.
+PRIORITY_COMMANDS = frozenset({"recompute.py", "explain.py"})
+PURE_PRIORITY_MODULES = sorted(
+    p for p in (APP_DIR / "priority").glob("*.py") if p.name not in PRIORITY_COMMANDS
+)
+
+
+@pytest.mark.parametrize("path", PURE_PRIORITY_MODULES, ids=lambda p: p.name)
+def test_priority_scoring_does_not_import_the_database(path: Path) -> None:
+    offending = {
+        m
+        for m in _imported_modules(path)
+        if _is_database_module(m) or m in {"app.config", "app.db.session"}
+    }
+    assert offending == set()

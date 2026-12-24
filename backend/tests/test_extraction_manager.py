@@ -33,7 +33,7 @@ def test_happy_path_row_fields(session_factory: sessionmaker[Session]) -> None:
     assert row.embedding_model == "gemini-embedding-001"
     assert row.latency_ms is not None
     assert row.latency_ms >= 0
-    assert row.gemini_calls == 1
+    assert row.gemini_calls == 2  # the generation and the embedding
     assert row.embedding is not None
     assert len(row.embedding) == 768
     assert row.raw_output == VALID_OUTPUT

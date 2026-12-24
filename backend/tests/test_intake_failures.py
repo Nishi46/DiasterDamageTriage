@@ -1,5 +1,6 @@
 import logging
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,7 +32,10 @@ class ExplodingQueue:
     def complete(self, job_id: uuid.UUID, worker_id: str) -> None:
         raise NotImplementedError
 
-    def fail(self, job_id: uuid.UUID, worker_id: str, error: str) -> None:
+    def fail(self, job_id: uuid.UUID, worker_id: str, error: str, *, final: bool = False) -> None:
+        raise NotImplementedError
+
+    def defer(self, job_id: uuid.UUID, worker_id: str, run_at: datetime, reason: str) -> None:
         raise NotImplementedError
 
     def stats(self) -> dict[str, int]:

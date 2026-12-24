@@ -1,7 +1,11 @@
-"""Allowed values for every status and type column.
+"""Allowed values for the status and type columns, and the extraction worker's settings
+and error codes.
 
-Each enum is mirrored by a CHECK constraint in the migrations. Changing one
-means writing a migration for the other.
+The column enums (SourceType, LocationSource, DamageType, Severity, ExtractionStatus,
+IncidentStatus, EventKind, Actor, JobStatus) are each mirrored by a CHECK constraint in the
+migrations: changing one means writing a migration for the other. The rest (ExtractionMode,
+EmbeddingProvider, WaterDepth, ExtractionPauseReason, ExtractionErrorCode) live in settings,
+JSON or text columns with no CHECK, so they change in code alone.
 """
 
 from enum import StrEnum
@@ -90,7 +94,11 @@ class ExtractionPauseReason(StrEnum):
 
 
 class ExtractionErrorCode(StrEnum):
-    """Prefix of `queue_jobs.last_error` and `report_extractions.error` for a failed attempt."""
+    """Prefix of `queue_jobs.last_error` and `report_extractions.error` for a failed attempt.
+
+    DEFERRED only prefixes a failed row: the one a deferred run writes to record the Gemini
+    calls it already made. The job itself is postponed, not failed.
+    """
 
     INVALID_PAYLOAD = "INVALID_PAYLOAD"
     REPORT_NOT_FOUND = "REPORT_NOT_FOUND"
@@ -98,7 +106,9 @@ class ExtractionErrorCode(StrEnum):
     REPLAY_CACHE_MISS = "REPLAY_CACHE_MISS"
     NO_MODEL_AVAILABLE = "NO_MODEL_AVAILABLE"
     MODEL_REQUEST_REJECTED = "MODEL_REQUEST_REJECTED"
+    MODEL_AUTH_REJECTED = "MODEL_AUTH_REJECTED"
     SAFETY_BLOCKED = "SAFETY_BLOCKED"
     INVALID_OUTPUT = "INVALID_OUTPUT"
     EMBEDDING_FAILED = "EMBEDDING_FAILED"
     EMBEDDING_DIMENSION_MISMATCH = "EMBEDDING_DIMENSION_MISMATCH"
+    DEFERRED = "DEFERRED"

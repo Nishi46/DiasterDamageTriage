@@ -234,6 +234,30 @@ def test_current_for_report_is_the_newest_succeeded_row(session: Session) -> Non
     assert current.id == newest
 
 
+def test_current_for_report_breaks_a_timestamp_tie_on_the_highest_id(session: Session) -> None:
+    # Contracts R13: newest created_at, then id DESC, everywhere.
+    report = _report(session)
+    same_time = datetime(2026, 1, 1, tzinfo=UTC)
+    low_id = uuid.UUID(int=1)
+    high_id = uuid.UUID(int=2**128 - 1)
+    for extraction_id, prompt_version in ((low_id, "v0"), (high_id, "v1")):
+        session.add(
+            make_extraction(
+                report.id,
+                id=extraction_id,
+                prompt_version=prompt_version,
+                raw_output=VALID_OUTPUT,
+                created_at=same_time,
+            )
+        )
+    session.flush()
+
+    current = ExtractionRepository(session).current_for_report(report.id)
+
+    assert current is not None
+    assert current.id == high_id
+
+
 def test_by_id(session: Session) -> None:
     report = _report(session)
     repo = ExtractionRepository(session)

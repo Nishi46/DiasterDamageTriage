@@ -97,7 +97,7 @@ def test_embedding_failure(session_factory: sessionmaker[Session]) -> None:
     assert result.error_code is ExtractionErrorCode.EMBEDDING_FAILED
     assert harness.count(ReportExtraction, ReportExtraction.status == "succeeded") == 0
     [row] = _rows(session_factory)
-    assert row.gemini_calls == 1
+    assert row.gemini_calls == 2  # the generation, and the embedding that failed
 
 
 def test_wrong_embedding_size_is_a_dimension_mismatch(

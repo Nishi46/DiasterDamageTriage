@@ -17,9 +17,7 @@ from geoalchemy2 import Geometry
 from sqlalchemy import (
     CTE,
     ColumnElement,
-    Float,
     Select,
-    String,
     and_,
     case,
     cast,
@@ -29,7 +27,6 @@ from sqlalchemy import (
     literal,
     or_,
     select,
-    table,
     true,
 )
 from sqlalchemy.engine import Row
@@ -51,15 +48,7 @@ from app.domain.incidents import (
 )
 from app.models.incidents import Incident, IncidentReport
 from app.models.reports import Report, ReportExtraction
-
-# The view has no ORM model (it's defined in migration 0004 and replaced by Feature 13).
-effective_locations = table(
-    "report_effective_locations",
-    column("report_id"),
-    column("location"),
-    column("accuracy_m", Float),
-    column("source", String),
-)
+from app.repositories.shared_sql import CURRENT_EXTRACTION_ORDER, effective_locations
 
 
 class IncidentReadRepository:
@@ -160,7 +149,7 @@ def _current_extraction_raw_output() -> Any:
             ReportExtraction.report_id == Report.id,
             ReportExtraction.status == ExtractionStatus.SUCCEEDED.value,
         )
-        .order_by(ReportExtraction.created_at.desc(), ReportExtraction.id.desc())
+        .order_by(*CURRENT_EXTRACTION_ORDER)
         .limit(1)
         .lateral("current_extraction")
     )

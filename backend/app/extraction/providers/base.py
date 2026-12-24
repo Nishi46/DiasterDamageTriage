@@ -75,6 +75,13 @@ class ModelRequestRejected(ModelError):
     code = ExtractionErrorCode.MODEL_REQUEST_REJECTED
 
 
+class ModelAuthRejected(ModelRequestRejected):
+    """The provider rejected our API key (401, 403, or 400 API_KEY_INVALID). No retry can
+    succeed until the key is fixed, so the job fails at once."""
+
+    code = ExtractionErrorCode.MODEL_AUTH_REJECTED
+
+
 class ModelSafetyBlocked(ModelError):
     """The provider refused on safety grounds. No fallback is tried."""
 
@@ -86,6 +93,8 @@ class EmbeddingFailed(Exception):
     message: str
     model: str
     code: ExtractionErrorCode = field(default=ExtractionErrorCode.EMBEDDING_FAILED)
+    # 429 or RESOURCE_EXHAUSTED: the router defers the job instead of failing the attempt.
+    rate_limited: bool = False
 
     def __post_init__(self) -> None:
         super().__init__(self.message)

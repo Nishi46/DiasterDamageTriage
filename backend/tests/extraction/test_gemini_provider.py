@@ -10,6 +10,7 @@ from google.genai import errors, types
 from app.domain.enums import ExtractionErrorCode
 from app.extraction.providers.base import (
     EmbeddingFailed,
+    ModelAuthRejected,
     ModelRateLimited,
     ModelRequest,
     ModelRequestRejected,
@@ -145,12 +146,33 @@ def test_server_errors_map_to_unavailable(name: str) -> None:
     assert isinstance(map_api_error(_api_error(name), model=MODEL), ModelUnavailable)
 
 
-@pytest.mark.parametrize("name", ["error_400.json", "error_403.json"])
-def test_other_client_errors_map_to_rejected(name: str) -> None:
-    mapped = map_api_error(_api_error(name), model=MODEL)
+def test_other_client_errors_map_to_rejected() -> None:
+    mapped = map_api_error(_api_error("error_400.json"), model=MODEL)
 
     assert isinstance(mapped, ModelRequestRejected)
+    assert not isinstance(mapped, ModelAuthRejected)
     assert mapped.code is ExtractionErrorCode.MODEL_REQUEST_REJECTED
+
+
+@pytest.mark.parametrize(
+    "name", ["error_401.json", "error_403.json", "error_400_api_key_invalid.json"]
+)
+def test_a_rejected_key_maps_to_auth_rejected(name: str) -> None:
+    # Gemini answers a wrong key with 400 API_KEY_INVALID, a blocked or leaked key with 403.
+    mapped = map_api_error(_api_error(name), model=MODEL)
+
+    assert isinstance(mapped, ModelAuthRejected)
+    assert isinstance(mapped, ModelRequestRejected)  # never a reason to fall back
+    assert mapped.code is ExtractionErrorCode.MODEL_AUTH_REJECTED
+
+
+def test_embedding_with_a_rejected_key_fails_with_auth_rejected() -> None:
+    stub = StubModels(embed=_api_error("error_403.json"))
+
+    with pytest.raises(EmbeddingFailed) as caught:
+        GeminiEmbedder(stub, model="gemini-embedding-001").embed("text")
+
+    assert caught.value.code is ExtractionErrorCode.MODEL_AUTH_REJECTED
 
 
 def test_generate_raises_the_mapped_error() -> None:
@@ -221,3 +243,22 @@ def test_all_zero_embedding_is_rejected() -> None:
 
     with pytest.raises(EmbeddingFailed):
         GeminiEmbedder(stub, model="gemini-embedding-001").embed("text")
+
+
+def test_embedding_rate_limit_is_flagged_so_the_router_can_defer() -> None:
+    stub = StubModels(embed=_api_error("error_429.json"))
+
+    with pytest.raises(EmbeddingFailed) as caught:
+        GeminiEmbedder(stub, model="gemini-embedding-001").embed("text")
+
+    assert caught.value.rate_limited
+    assert caught.value.code is ExtractionErrorCode.EMBEDDING_FAILED
+
+
+def test_other_embedding_failures_are_not_rate_limits() -> None:
+    stub = StubModels(embed=_api_error("error_503.json"))
+
+    with pytest.raises(EmbeddingFailed) as caught:
+        GeminiEmbedder(stub, model="gemini-embedding-001").embed("text")
+
+    assert not caught.value.rate_limited

@@ -273,3 +273,36 @@ def test_complete_and_fail_ignore_a_pending_job_even_with_matching_locked_by(
     assert job.status == JobStatus.PENDING
     assert job.attempts == 0
     assert job.last_error is None
+
+
+def test_final_fail_marks_the_job_failed_with_attempts_left(
+    queue: PostgresQueue, session_factory: sessionmaker[Session]
+) -> None:
+    """A failure that can't succeed on retry (a rejected API key) ends the job at once."""
+    job_id = add_job(queue, session_factory)
+    claim_one(queue, "worker-a")
+
+    queue.fail(job_id, "worker-a", "MODEL_AUTH_REJECTED: Gemini 403", final=True)
+
+    job = load(session_factory, job_id)
+    assert job.status == JobStatus.FAILED
+    assert job.attempts == 1
+    assert job.locked_until is None
+    assert job.last_error == "MODEL_AUTH_REJECTED: Gemini 403"
+    make_runnable_now(session_factory, job_id)
+    assert queue.claim(TOPIC, "worker-a", limit=1) == []
+
+
+def test_final_fail_from_a_worker_that_no_longer_holds_the_job_does_nothing(
+    queue: PostgresQueue, session_factory: sessionmaker[Session]
+) -> None:
+    job_id = add_job(queue, session_factory)
+    claim_one(queue, "worker-a")
+    expire_lease(session_factory, job_id)
+    assert claim_one(queue, "worker-b") == job_id
+
+    queue.fail(job_id, "worker-a", "MODEL_AUTH_REJECTED: Gemini 403", final=True)
+
+    job = load(session_factory, job_id)
+    assert job.status == JobStatus.PROCESSING
+    assert job.locked_by == "worker-b"

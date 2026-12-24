@@ -1,7 +1,8 @@
 """Validate the model's JSON against the contract, repairing once.
 
 A failed validation sends one repair request, carrying the errors, to the model that
-answered. A second failure is final for this attempt: never a third call.
+answered. A second failure is final for this attempt: never a third call. If the budget
+guard blocks the repair, the deferral still carries the first call, which was spent.
 """
 
 import dataclasses
@@ -13,7 +14,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.domain.enums import ExtractionErrorCode
-from app.extraction.model_calls import CallFailed, ModelCaller, RoutedReply
+from app.extraction.model_calls import CallFailed, ExtractionDeferred, ModelCaller, RoutedReply
 from app.extraction.providers.base import ModelRequest
 from app.extraction.schema import ExtractionOutput
 
@@ -105,12 +106,15 @@ class StructuredExtractor:
         else:
             return self._attempt(output, first, first.gemini_calls, started, repaired=False)
 
-        repair = self._call(
-            _repair_request(request, first.reply.text, errors),
-            prefer=first.reply.model,
-            started=started,
-            prior_calls=first.gemini_calls,
-        )
+        try:
+            repair = self._call(
+                _repair_request(request, first.reply.text, errors),
+                prefer=first.reply.model,
+                started=started,
+                prior_calls=first.gemini_calls,
+            )
+        except ExtractionDeferred as deferred:
+            raise deferred.after(first.gemini_calls, model=first.reply.model) from deferred
         calls = first.gemini_calls + repair.gemini_calls
         try:
             output = ExtractionOutput.model_validate_json(repair.reply.text)

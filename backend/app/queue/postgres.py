@@ -5,7 +5,7 @@ clock, so clock drift between processes can't let two workers hold one job.
 """
 
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import ColumnElement, Row, and_, case, func, literal, or_, select, update
@@ -125,7 +125,7 @@ class PostgresQueue:
             )
             session.commit()
 
-    def fail(self, job_id: uuid.UUID, worker_id: str, error: str) -> None:
+    def fail(self, job_id: uuid.UUID, worker_id: str, error: str, *, final: bool = False) -> None:
         with self._session_factory() as session:
             held = session.execute(
                 select(QueueJob.attempts, QueueJob.max_attempts)
@@ -135,7 +135,7 @@ class PostgresQueue:
             if held is None:
                 session.rollback()
                 return
-            if held.attempts < held.max_attempts:
+            if not final and held.attempts < held.max_attempts:
                 retry_in = timedelta(seconds=backoff(held.attempts, self._settings))
                 values: dict[str, Any] = {
                     "status": JobStatus.PENDING,
@@ -148,6 +148,25 @@ class PostgresQueue:
                 update(QueueJob)
                 .where(QueueJob.id == job_id)
                 .values(locked_until=None, last_error=error, **values)
+                .execution_options(synchronize_session=False)
+            )
+            session.commit()
+
+    def defer(self, job_id: uuid.UUID, worker_id: str, run_at: datetime, reason: str) -> None:
+        # Refunds the attempt claim() counted: a deferral is a postponement, not a failure,
+        # so a long pause can't use up a job's attempts.
+        with self._session_factory() as session:
+            session.execute(
+                update(QueueJob)
+                .where(_held_by(job_id, worker_id))
+                .values(
+                    status=JobStatus.PENDING,
+                    run_at=run_at,
+                    attempts=func.greatest(QueueJob.attempts - 1, 0),
+                    locked_until=None,
+                    locked_by=None,
+                    last_error=reason,
+                )
                 .execution_options(synchronize_session=False)
             )
             session.commit()

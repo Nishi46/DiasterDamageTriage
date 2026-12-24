@@ -64,6 +64,7 @@ class ExtractionState(TypedDict, total=False):
     request: ModelRequest
     attempt_result: ExtractionAttempt
     embedding: list[float]
+    embedding_calls: int  # Gemini calls the embedding cost, added to the succeeded row
     failure: ExtractionFailed
     # The outcome, filled in by whichever node ends the run.
     outcome: str
