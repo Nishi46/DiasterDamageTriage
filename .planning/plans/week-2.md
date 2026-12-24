@@ -2,7 +2,7 @@
 
 **Decided**: 2026-12-23 (option A: merging and ranking first; the rest of Features 2–4 moves to week 3)
 **Builds on**: [week-1-slice](week-1-slice.md) (its tiers still name every deferred task)
-**Plans**: [extraction-worker](extraction-worker.md) for phase 1 · merge-engine and priority-rules (to be written: phases 2 and 3)
+**Plans**: [extraction-worker](extraction-worker.md) for phase 1 · [merge-engine](merge-engine.md) for phase 2 · [priority-rules](priority-rules.md) for phase 3
 **Contracts**: `_shared-contracts.md` R1–R12 and D1–D9 still bind.
 
 ## Goal
@@ -31,12 +31,13 @@ Like the week-1 slice, this file decides **order only**. What each task does com
 | 1.6 | `PostgresQueue.defer` so a pause postpones jobs without spending attempts | F3 task 16 |
 | 1.7 | Budget guard and the Gemini-only router (the Ollama branch waits for week 3) | F3 tasks 11, 12 |
 | 1.8 | Re-record the Gemini fixtures from real `gemini-3.5-flash-lite` responses (needs the key; one-off, a few calls) | week-1 phone test |
+| 1.9 | **Current extraction tie-break:** `ExtractionRepository.current_for_report` breaks ties on `id ASC`, the read repository on `id DESC`; use newest `created_at`, then `id` DESC everywhere (R13), with a test where two rows share a timestamp | Feature 6 planning |
 
 **Phase 1 simplification:** the pause works in the backend this week (jobs are deferred, not failed), but the dispatcher's "extraction paused" banner arrives in week 3 with the stream, because it rides on the stream's queue stats (F4 tasks 18, 18b, 21).
 
 ## Phase 2: Feature 5, the merge engine
 
-The full spec: `place` (candidate search by distance, time window, embedding similarity, same damage type, minus `merge_blocks`), merging two incidents, `split`, `undo` as a split of exactly what a merge brought in, cached-field recalculation, and the concurrency rules (locking order, R1). It needs an implementation plan first (`/spartan:plan merge-engine`).
+The full spec: `place` (candidate search by distance, time window, embedding similarity, same damage type, minus `merge_blocks`), merging two incidents, `split`, `undo` as a split of exactly what a merge brought in, cached-field recalculation, and the concurrency rules (locking order, R1). Plan: [merge-engine](merge-engine.md) (20 tasks, no migration).
 
 **Week-2 scope notes:**
 - `split` and `undo` are built and tested in the backend now; their buttons arrive with Feature 7 (incident page) in week 3.
@@ -45,12 +46,12 @@ The full spec: `place` (candidate search by distance, time window, embedding sim
 
 ## Phase 3: Feature 6, the ranking rules
 
-Rule-based priority 0–100 with human-readable reasons, from `rules.yaml`, recalculated after every placement, merge, split and undo. It replaces the placeholder `NoopPriorityManager`, so incidents stop showing "Not ranked yet". It needs an implementation plan first (`/spartan:plan priority-rules`).
+Rule-based priority 0–100 with human-readable reasons, from `rules.yaml`, recalculated after every placement, merge, split and undo. It replaces the placeholder `NoopPriorityManager`, so incidents stop showing "Not ranked yet". Plan: [priority-rules](priority-rules.md) (14 core tasks plus 2 optional, no migration).
 
 **Week-2 scope notes:**
 - The list and pins already render priority bands and reasons (built in week 1 against the contract), so this phase is backend work plus checking the screen.
 - `people_in_danger` adds no points (D7); it only shows the 911 notice.
-- The new `status_change` event kind is flagged in the spec; its migration takes the next free number at build time.
+- The `status_change` event kind already exists in migration 0003, so Feature 6 needs no migration.
 
 ## Checkpoint (end of week 2)
 
@@ -77,7 +78,7 @@ Numbered in build order, so the chain never has gaps: **0006** is `system_flags`
 ## Rough size
 
 - Phase 1: about 5–7 hours (small, well-specified tasks plus one real-key fixture recording).
-- Phase 2: about 8–10 hours. It is the largest and riskiest feature; the concurrency tests take time.
-- Phase 3: about 4–5 hours.
+- Phase 2: about 10–12 hours (the plan's estimate). It is the largest and riskiest feature; the concurrency tests take time.
+- Phase 3: about 5–6 hours for the core tasks (the plan's estimate).
 
-Total **17–22 hours**, again over the 15-hour week. If it runs long, drop 1.8 (fixtures) and Feature 6's edge cases that only the evals exercise, never the merge engine's concurrency tests.
+Total **20–25 hours**, well over the 15-hour week now that both plans exist. If it runs long, drop 1.8 (fixtures) and Feature 6's edge cases that only the evals exercise, never the merge engine's concurrency tests.
