@@ -31,7 +31,8 @@ Run from the repo root unless a `cd` is shown. The backend tests need the `db` s
 | Record the replay cache (live Gemini; resumable, exit 3 at the daily budget) | `make evals-record` (`MAX_CALLS=N` stops early) |
 | Run the evals on the recorded cache | `make evals-run SPLIT=dev` (or `test`, `all`) |
 | Tune the merge thresholds (dev split only; writes a file, never edits settings) | `make evals-tune` (`GRID=small` for a quick check) |
-| The eval baseline gate (skipped by plain `pytest`) | `make test-evals` |
+| The eval baseline gate and the storm tests (skipped by plain `pytest`) | `make test-evals` |
+| Replay the 500-report storm with a worker kill, on a fresh `triage_storm_eval` | `make storm` (`REPORTS=`, `DURATION=` override; small run by hand: `cd backend && uv run python -m app.storm run --reports 50 --duration 1m`) |
 
 ## Code layout
 
@@ -46,7 +47,7 @@ Run from the repo root unless a `cd` is shown. The backend tests need the `db` s
 - **Ranking:** rules live in `backend/app/priority/rules.yaml` and are checked at startup (a bad file stops the api, the worker and `recompute`). Scoring in `app/priority/` is pure. Unclassified incidents score as needs review; NULL only means a row from before Feature 6, so run `make recompute` once after deploying it and after any rules change.
 - **Low confidence (D9):** an extraction below `EXTRACTION_MIN_CONFIDENCE` places its report as unclassified and is never merged by type. `app/repositories/shared_sql.py` holds the one view stub and the one current-extraction ordering.
 - **Test database:** tests use `TEST_DATABASE_URL` (default `triage_test`), which `tests/conftest.py` drops, re-creates and migrates once per run and truncates between tests. The run refuses to start unless that database's name ends in `_test` and differs from `DATABASE_URL`'s.
-- **Evals (Feature 9):** code in `backend/app/evals/`, data in the root `evals/` (`dataset/` is committed, `cache/` holds the recorded JSONL replay cache, `runs/` is scratch and ignored). The tools reach the system only through intake (with `SIMULATOR_TOKEN`), `build_worker` and their own repositories, each on a throwaway database whose name must end in `_eval` (`app/db/maintenance.py` checks it). Only `evals record` ever calls a model. `dataset.py`, `metrics.py`, `results.py`, `photos.py`, `validate.py` and `sheet.py` are pure, which `tests/test_layer_imports.py` enforces. In replay mode the worker reads the database first, then the JSONL cache, and a miss fails the job at once (`REPLAY_CACHE_MISS`); the worker won't start without `REPLAY_CACHE_DIR`.
+- **Evals (Feature 9):** code in `backend/app/evals/`, data in the root `evals/` (`dataset/` is committed, `cache/` holds the recorded JSONL replay cache, `runs/` is scratch and ignored). The tools reach the system only through intake (with `SIMULATOR_TOKEN`), `build_worker` and their own repositories, each on a throwaway database whose name must end in `_eval` (`app/db/maintenance.py` checks it). Only `evals record` ever calls a model. The storm (`app/storm/`) starts its own api and workers as subprocesses on `triage_storm_eval`, in replay mode with no API key, and checks 0 lost, 0 duplicates, 0 failed, accepted = stored and the candidate cap never firing; `generate.py`, `checks.py` and `types.py` are pure. `dataset.py`, `metrics.py`, `results.py`, `photos.py`, `validate.py` and `sheet.py` are pure, which `tests/test_layer_imports.py` enforces. In replay mode the worker reads the database first, then the JSONL cache, and a miss fails the job at once (`REPLAY_CACHE_MISS`); the worker won't start without `REPLAY_CACHE_DIR`.
 - **Ports:** the compose database listens on host port **5435**, not 5432. The API is on 8000. Both bind to 127.0.0.1 only.
 
 ## What this is

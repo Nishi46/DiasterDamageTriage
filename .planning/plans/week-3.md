@@ -78,3 +78,11 @@ Total **33–35 hours** of building, plus the labelling: more than two 15-hour w
 - **A paid answer is lost on a non-rate-limit embedding failure** (a network error, say): only rate-limited embeddings save the model's answer for reuse, so the next attempt pays again. It costs quota, not correctness. Save `raw_output` there too if the recording runs short of quota.
 - **One dispatcher can hold every stream slot.** Acceptable with one shared password; add a per-session cap if real accounts arrive.
 - **Feature 9:** failed rows can carry `raw_output.saved_generation`; they are not successes. `DEFERRED: ` rows are deferrals; `EMBEDDING_FAILED: Gemini rate-limited the embedding again` rows are real failed attempts. `QUEUE_LEASE_S` is whole seconds, so the chaos run's shortest lease is 1 s.
+
+## Phases 2 and 3 built (2026-12-24)
+
+- **Phase 2 (Feature 9 tasks 1–19)** is on main: the dataset tools, `evals record`, `evals run`, `evals tune` and the baseline gate. What's left of phase 2 is the user's: label the sheet, prepare the photos, pass `make evals-validate`, then record over two days and run the evals (U2–U5).
+- **Phase 3 (tasks 20–27)** is built: `make storm`, with the generator, checks, submitter, process control, runner and the chaos test (50 reports, a worker killed while holding a job, 3 repeats, 0 lost and 0 duplicates each time).
+- **Decided:** the storm keeps the plan's per-incident report mix, so 500 reports make about 185 incidents, not 120 (the two numbers in the plan can't both hold).
+- **A chaos run that never interrupts a job now fails.** On a much faster machine the chaos test could fail if worker 1 never holds a job within `STORM_CHAOS_WAIT_S`; raise that setting before loosening the check.
+- **Left:** task 28, the real 500-report `make storm` on the labelled dataset, once the cache is recorded. Tasks 29–30 stay cut apart from the cheap stats the runner already writes.
