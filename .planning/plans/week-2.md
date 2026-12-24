@@ -82,3 +82,13 @@ Numbered in build order, so the chain never has gaps: **0006** is `system_flags`
 - Phase 3: about 5–6 hours for the core tasks (the plan's estimate).
 
 Total **20–25 hours**, well over the 15-hour week now that both plans exist. If it runs long, drop 1.8 (fixtures) and Feature 6's edge cases that only the evals exercise, never the merge engine's concurrency tests.
+
+## Found during the week-2 build and review (2026-12-24): week 3
+
+- **An embedding quota that stays exhausted** defers one job every minute, each retry spending a generation call, until the daily budget is gone. Honour Gemini's retry delay, and fail the attempt after a few embedding deferrals of the same job.
+- **Undo inserts its blocks in one statement.** Past about 21,800 pairs (Postgres's bind-parameter limit) it fails. Insert in chunks before Feature 7 adds the undo endpoint.
+- **`DEFERRED` failed rows** record Gemini calls spent before a deferral, so the budget stays honest. Feature 9 must leave them out when it counts extraction failures.
+- **Reports failed by a rejected key** stay failed after the key is fixed. Add a way to re-run them (a command, or a dispatcher action in Feature 7).
+- **The pause is also set by the per-minute limit,** so the week-3 banner would flicker in a storm. Show the banner only for the daily budget, or debounce it.
+- **The merge candidate cap (200)** applies before the type check. Hitting it is now logged; the storm replay should check that it never fires.
+

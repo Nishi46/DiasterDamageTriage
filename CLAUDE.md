@@ -16,6 +16,8 @@ Run from the repo root unless a `cd` is shown. The backend tests need the `db` s
 | Delete the database volume | `make reset` (asks first; `CONFIRM=1` skips the prompt) |
 | Apply migrations | `make migrate` (`cd backend && uv run alembic upgrade head`) |
 | Sample data | `make seed` (idempotent) |
+| Rescore open incidents after a rules change | `make recompute` (restart the api and worker first) |
+| Loosen the merge timing test on a slow machine | `PERF_MS_LIMIT=300 uv run pytest tests/merge/test_merge_performance.py` (default 100 ms; the index check stays strict) |
 | All tests | `make test` |
 | Backend tests | `cd backend && uv run pytest` |
 | One backend test | `cd backend && uv run pytest tests/test_queue_claim.py::test_claim_leases_jobs_to_the_worker` |
@@ -35,7 +37,9 @@ Run from the repo root unless a `cd` is shown. The backend tests need the `db` s
 - **`make up` starts db, api and the extraction worker.** Live extraction needs `GEMINI_API_KEY` in `.env`; `EXTRACTION_MODE=replay` needs no key and never calls a model.
 - **Tests never call model APIs.** They use fake providers, and `pytest-socket` (in `pyproject.toml` addopts) blocks every connection that isn't to localhost.
 - **Shared backend pieces have one owner each:** `app/rate_limit.py` (one `get_rate_limiter()` for every bucket), `app/media/store.py` (`MediaStore`), `app/domain/content_hash.py` (the only content hash; Feature 9 imports it), `app/queue/topics.py`.
-- **Priority is NULL until Feature 6.** The dispatcher screen shows NULL as "Not ranked yet"; never write 0 as a placeholder.
+- **Merging:** `app/merge/` is pure decision logic (no session). `SpatialMergeManager` (`app/managers/merge_manager.py`) owns the R1 locks (type advisory lock, then incident rows in ID order, then `expected_version`), writes events and `merge_blocks`, recalculates cached fields and calls priority once per operation. Extraction tests use `StandaloneMergeManager` from `tests/extraction/fakes.py`, so same-text reports don't merge there.
+- **Ranking:** rules live in `backend/app/priority/rules.yaml` and are checked at startup (a bad file stops the api, the worker and `recompute`). Scoring in `app/priority/` is pure. Unclassified incidents score as needs review; NULL only means a row from before Feature 6, so run `make recompute` once after deploying it and after any rules change.
+- **Low confidence (D9):** an extraction below `EXTRACTION_MIN_CONFIDENCE` places its report as unclassified and is never merged by type. `app/repositories/shared_sql.py` holds the one view stub and the one current-extraction ordering.
 - **Test database:** tests use `TEST_DATABASE_URL` (default `triage_test`), which `tests/conftest.py` drops, re-creates and migrates once per run and truncates between tests. The run refuses to start unless that database's name ends in `_test` and differs from `DATABASE_URL`'s.
 - **Ports:** the compose database listens on host port **5435**, not 5432. The API is on 8000. Both bind to 127.0.0.1 only.
 

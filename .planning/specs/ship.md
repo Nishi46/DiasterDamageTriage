@@ -247,3 +247,14 @@ Accepted for the prototype and tracked:
 From the round-2 security review (2026-12-23). These estimates come from buffer sizes and haven't been measured:
 - **Size photo decoding for 512 MB (MEDIUM).** JPEG decodes at reduced scale. PNG, WebP and HEIF still decode at full size, roughly 200–340 MB each at the 40 MP cap. On Render set `PHOTO_MAX_CONCURRENT_DECODES=1` and `MAX_PHOTO_PIXELS=24000000`; 24 MP still covers phone photos. Measure peak memory with one HEIF at the cap before going live.
 - **Bound uploads waiting for a decode (LOW).** Each request holds its photo (up to 10 MiB) in memory before it waits for a decode slot, and before the rate limit runs. Cap concurrent `/reports` requests before `read()`, or run the per-IP rate check before reading the photo.
+
+---
+
+## Carried over from the week-2 security review (2026-12-24)
+
+These must be handled before the hosted demo goes live:
+
+- **A per-sender daily intake cap (MEDIUM once hosted).** One sender who varies the content gets a cache miss on every report and can spend the 200-call daily Gemini budget in about 15–20 minutes. Extraction then pauses for everyone until 00:00 UTC. No reports are lost, because jobs are deferred and their attempts refunded. Add a per-IP daily cap on top of the per-minute limit, after the proxy-IP fix above.
+- **Joining incidents on the hosted copy (MEDIUM).** With `MERGE_ALLOW_INCIDENT_MERGE=true`, one crafted report can join two separate real incidents. The sender picks the GPS point and writes text similar to both, and one incident drops off the map until a dispatcher undoes it. Turn the setting off for the hosted demo, or only absorb an incident when its own centroid is within `MERGE_MAX_DISTANCE_M` of the survivor's.
+- **D9 is a quality gate, not a trust boundary (LOW).** The confidence is the model's own number, so text in the report can push a doubtful report over 0.4. Treat model output as untrusted input to merging and ranking, as the prompt-injection item above already says.
+- **Lock waits (LOW).** Worker sessions have no `lock_timeout`, and the damage-type advisory lock is held through priority recalculation. Set a `lock_timeout` for worker sessions.
