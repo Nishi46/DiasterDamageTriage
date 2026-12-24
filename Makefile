@@ -5,7 +5,7 @@ COMPOSE := docker compose
 
 .DEFAULT_GOAL := help
 .PHONY: help up down reset migrate test test-backend test-frontend lint fmt seed recompute
-.PHONY: evals-template evals-photos evals-import evals-version evals-validate evals-record evals-run evals-tune test-evals
+.PHONY: evals-template evals-photos evals-import evals-version evals-validate evals-record evals-run evals-tune storm test-evals
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -51,6 +51,7 @@ recompute: ## Rescore every open incident after a rules.yaml change (restart api
 	cd $(BACKEND) && uv run python -m app.priority.recompute
 
 EVALS := cd $(BACKEND) && uv run python -m app.evals
+STORM := cd $(BACKEND) && uv run python -m app.storm
 
 evals-template: ## Write the empty eval sheet tabs into evals/dataset/sheet (never overwrites rows)
 	$(EVALS) import-sheet --write-template
@@ -77,3 +78,7 @@ evals-run: ## Replay SPLIT=dev|test|all and write evals/results (ORDERS=N adds s
 
 evals-tune: ## Search the merge thresholds on the dev split (GRID=small for a quick check)
 	$(EVALS) tune $(if $(GRID),--grid $(GRID))
+
+storm: ## Replay the 500-report storm with a worker kill on a fresh triage_storm_eval (REPORTS=N, DURATION=2m)
+	$(STORM) run --reports $(or $(REPORTS),500) --duration $(or $(DURATION),10m) \
+		--chaos kill-worker --chaos-at 0.4 --chaos-down 10s --resubmit-rate 0.05
