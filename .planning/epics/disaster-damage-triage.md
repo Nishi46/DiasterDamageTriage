@@ -1,7 +1,7 @@
 # Epic: disaster-damage-triage
 
 **Created**: 2026-12-22
-**Status**: in progress (Feature 1 done)
+**Status**: in progress (Features 1, 5 and 6 done; 2–4 week-1 slice merged)
 **Owner**: Nishi
 
 ---
@@ -29,15 +29,15 @@ After a storm, duplicate and vague damage reports hide what a public works crew 
 | 2 | Report intake | building | [spec](../specs/report-intake.md) | [plan](../plans/report-intake.md) | #1 |
 | 3 | Extraction worker | building | [spec](../specs/extraction-worker.md) | [plan](../plans/extraction-worker.md) | #2 |
 | 4 | Live map and incident list | building | [spec](../specs/live-map.md) | [plan](../plans/live-map.md) | #3 |
-| 5 | Merge engine | building | [spec](../specs/merge-engine.md) | [plan](../plans/merge-engine.md) | #3 |
-| 6 | Priority rules | building | [spec](../specs/priority-rules.md) | [plan](../plans/priority-rules.md) | #5 |
+| 5 | Merge engine | done | [spec](../specs/merge-engine.md) | [plan](../plans/merge-engine.md) | #3 |
+| 6 | Priority rules | done | [spec](../specs/priority-rules.md) | [plan](../plans/priority-rules.md) | #5 |
 | 7 | Incident detail with undo and split | spec | [spec](../specs/incident-detail.md) | — | #4, #6 |
 | 8 | Work order approval | spec | [spec](../specs/work-order.md) | — | #7 |
-| 9 | Evals and storm simulator | spec | [spec](../specs/evals-and-storm-simulator.md) | — | #3, #5, #6 |
-| 10 | Kafka adapter (optional) | spec | [spec](../specs/kafka-adapter.md) | — | #1, #9 |
+| 9 | Evals and storm simulator | planned | [spec](../specs/evals-and-storm-simulator.md) | [plan](../plans/evals-and-storm-simulator.md) | #3, #5, #6 |
+| 10 | Kafka adapter (optional) | cut (D12) | [spec](../specs/kafka-adapter.md) | — | #1, #9 |
 | 11 | Ship: CI, hosting, README, demo | spec | [spec](../specs/ship.md) | — | #8, #9 |
-| 12 | Voice notes (should have) | spec | [spec](../specs/voice-notes.md) | — | #2, #3 |
-| 13 | Landmark location (should have) | spec | [spec](../specs/landmark-location.md) | — | #3 |
+| 12 | Voice notes (should have) | cut (D12) | [spec](../specs/voice-notes.md) | — | #2, #3 |
+| 13 | Landmark location (should have) | cut (D12) | [spec](../specs/landmark-location.md) | — | #3 |
 
 Planned weeks: 1–4 in week 1, 5–7 in week 2, 8–10 in week 3, 11–13 in week 4.
 
@@ -105,3 +105,4 @@ Turns text like "near the school on Maple" into a point and an uncertainty radiu
 - Landmark location moved from week 2 (in the scope doc) to week 4 because it's a should-have.
 - Decided (2026-12-22): Features 2–4 are built as a thin end-to-end slice first. [plans/week-1-slice.md](../plans/week-1-slice.md) sets which plan tasks are built in week 1, week 2, later or only if time is left.
 - Decided (2026-12-23): week 2 is merging and ranking first. [plans/week-2.md](../plans/week-2.md) has the order; the rest of Features 2–4, Feature 7 and the live stream move to week 3.
+- Decided (2026-12-24): week 3 is measurement first. [plans/week-3.md](../plans/week-3.md) has the order; Features 7 and 8 move to week 4, and Features 10, 12 and 13 are cut (D12).
