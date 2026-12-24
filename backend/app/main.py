@@ -7,13 +7,17 @@ from app.api.errors import install_error_handlers
 from app.api.routers import auth, health, incidents, reports
 from app.api.routers import config as config_router
 from app.config import MediaStoreKind, Settings, get_settings
+from app.priority.rules import load_rules
 
 API_PREFIX = "/api/v1"
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    # An invalid rules file raises here, so the api never starts with half a rule set.
+    rules = load_rules(settings.priority_rules_path)
     app = FastAPI(title="Disaster damage triage")
+    app.state.priority_rules = rules
     install_error_handlers(app)
     app.include_router(health.router, prefix=API_PREFIX)
     app.include_router(auth.router, prefix=API_PREFIX)

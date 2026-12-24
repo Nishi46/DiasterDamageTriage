@@ -3,9 +3,13 @@ from collections import Counter
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.domain.enums import EventKind, IncidentStatus
+from app.domain.enums import DamageType, EventKind, IncidentStatus
+from app.extraction.schema import ExtractionOutput
 from app.models.incidents import Incident, IncidentEvent, IncidentReport
 from app.models.reports import Report, ReportExtraction
+from app.priority.facts import MemberFacts, build_facts
+from app.priority.rules import DEFAULT_RULES_PATH, load_rules
+from app.priority.scoring import score
 from app.scripts.seed import seed
 
 SEED_REPORTS = 5
@@ -122,3 +126,60 @@ def test_every_report_has_a_location_in_the_view(session: Session) -> None:
     )
 
     assert located == SEED_REPORTS
+
+
+def test_every_extraction_has_a_valid_raw_output(session: Session) -> None:
+    seed(session)
+    session.commit()
+
+    for extraction in session.scalars(select(ReportExtraction)):
+        output = ExtractionOutput.model_validate(extraction.raw_output)
+        assert extraction.damage_type == output.damage_type
+        assert extraction.severity == output.severity
+        assert extraction.hazards == output.hazards.model_dump(mode="json")
+
+
+def test_seeded_priorities_come_from_the_rules(session: Session) -> None:
+    seed(session)
+    session.commit()
+    rules = load_rules(DEFAULT_RULES_PATH)
+
+    seen: dict[str, int] = {}
+    for incident in session.scalars(select(Incident)):
+        members = [
+            MemberFacts(
+                report_id=link.report_id,
+                output=ExtractionOutput.model_validate(
+                    session.scalars(
+                        select(ReportExtraction.raw_output).where(
+                            ReportExtraction.report_id == link.report_id
+                        )
+                    ).one()
+                ),
+            )
+            for link in session.scalars(
+                select(IncidentReport).where(IncidentReport.incident_id == incident.id)
+            )
+        ]
+        expected_priority, expected_reasons = score(
+            build_facts(DamageType(str(incident.damage_type)), members, 0.4), rules
+        )
+        assert incident.priority == expected_priority
+        assert [r["code"] for r in incident.priority_reasons] == [r.code for r in expected_reasons]
+        seen[str(incident.damage_type)] = expected_priority
+
+    # Fallen tree 10 + road blocked 25 + high 15 + 2 reports 3; flooding 15 + shallow 5 +
+    # medium 8; downed line 25 + live wire 40 + high 15 + 2 reports 3.
+    assert seen == {"fallen_tree": 53, "flooding": 28, "downed_line": 83}
+
+
+def test_second_run_leaves_priorities_untouched(session: Session) -> None:
+    seed(session)
+    session.commit()
+    first = {i.id: (i.priority, i.updated_at) for i in session.scalars(select(Incident))}
+
+    seed(session)
+    session.commit()
+    session.expire_all()
+
+    assert {i.id: (i.priority, i.updated_at) for i in session.scalars(select(Incident))} == first

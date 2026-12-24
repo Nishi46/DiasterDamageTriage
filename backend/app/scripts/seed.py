@@ -2,9 +2,10 @@
 
 Inserts 5 made-up reports (each with a succeeded extraction) grouped into
 3 open incidents, with the `create` and `merge` events and `incident_reports`
-links that the merger would have written. Every row has a fixed ID derived
-from SEED_NAMESPACE and is inserted with ON CONFLICT DO NOTHING, so running
-the script again changes nothing.
+links that the merger would have written. The priorities come from the ranking
+rules (Feature 6), scored in the same transaction. Every row has a fixed ID
+derived from SEED_NAMESPACE and is inserted with ON CONFLICT DO NOTHING, and
+the rescore writes only what changed, so running the script again changes nothing.
 
 All reports are fictional. The town isn't decided yet, so the points sit
 around an arbitrary placeholder centre.
@@ -20,6 +21,7 @@ from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.config import Settings, get_settings
 from app.db.base import Base
 from app.db.session import get_session_factory
 from app.domain.enums import (
@@ -31,9 +33,13 @@ from app.domain.enums import (
     LocationSource,
     Severity,
     SourceType,
+    WaterDepth,
 )
+from app.extraction.schema import ExtractionOutput, Hazards
+from app.managers.priority_manager import DefaultPriorityManager
 from app.models.incidents import Incident, IncidentEvent, IncidentReport
 from app.models.reports import Report, ReportExtraction
+from app.priority.rules import load_rules
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +47,7 @@ SEED_NAMESPACE = uuid.UUID("5eed0000-0000-4000-8000-000000000000")
 SEED_MODEL = "seed"
 SEED_PROMPT_VERSION = "seed"
 GPS_ACCURACY_M = 8.0
+SEED_CONFIDENCE = 0.9
 
 
 def seed_id(name: str) -> uuid.UUID:
@@ -60,7 +67,18 @@ class SeedReport:
     minutes_ago: int
     damage_type: DamageType
     severity: Severity
-    hazards: dict[str, Any]
+    hazards: Hazards
+
+    def output(self) -> ExtractionOutput:
+        return ExtractionOutput(
+            damage_type=self.damage_type,
+            severity=self.severity,
+            hazards=self.hazards,
+            summary=self.text,
+            location_hint=None,
+            people_in_danger=False,
+            confidence=SEED_CONFIDENCE,
+        )
 
 
 @dataclass(frozen=True)
@@ -80,8 +98,6 @@ class SeedIncident:
     lon: float
     lat: float
     radius_m: float
-    priority: int
-    priority_reasons: tuple[dict[str, Any], ...]
 
 
 def _report(
@@ -90,7 +106,7 @@ def _report(
     lon: float,
     lat: float,
     minutes_ago: int,
-    extraction: tuple[DamageType, Severity, dict[str, Any]],
+    extraction: tuple[DamageType, Severity, Hazards],
 ) -> SeedReport:
     damage_type, severity, hazards = extraction
     return SeedReport(
@@ -105,9 +121,24 @@ def _report(
     )
 
 
-TREE_BLOCKING_ROAD = (DamageType.FALLEN_TREE, Severity.HIGH, {"road_blocked": True})
-SHALLOW_FLOOD = (DamageType.FLOODING, Severity.MEDIUM, {"water_depth": "shallow"})
-LINE_DOWN = (DamageType.DOWNED_LINE, Severity.HIGH, {"live_wire_risk": True})
+def _hazards(
+    *,
+    road_blocked: bool = False,
+    live_wire: bool = False,
+    water_depth: WaterDepth = WaterDepth.NONE,
+) -> Hazards:
+    return Hazards(
+        road_blocked=road_blocked,
+        live_wire=live_wire,
+        structure_hit=False,
+        vehicle_involved=False,
+        water_depth=water_depth,
+    )
+
+
+TREE_BLOCKING_ROAD = (DamageType.FALLEN_TREE, Severity.HIGH, _hazards(road_blocked=True))
+SHALLOW_FLOOD = (DamageType.FLOODING, Severity.MEDIUM, _hazards(water_depth=WaterDepth.SHALLOW))
+LINE_DOWN = (DamageType.DOWNED_LINE, Severity.HIGH, _hazards(live_wire=True))
 
 REPORTS = (
     _report(
@@ -161,8 +192,6 @@ INCIDENTS = (
         lon=-121.87455,
         lat=37.6625,
         radius_m=40.0,
-        priority=70,
-        priority_reasons=({"code": "ROAD_BLOCKED", "label": "Road is blocked", "points": 30},),
     ),
     SeedIncident(
         key="incident-2",
@@ -172,8 +201,6 @@ INCIDENTS = (
         lon=-121.8673,
         lat=37.6665,
         radius_m=25.0,
-        priority=40,
-        priority_reasons=({"code": "WATER_ON_ROAD", "label": "Water on the road", "points": 20},),
     ),
     SeedIncident(
         key="incident-3",
@@ -183,8 +210,6 @@ INCIDENTS = (
         lon=-121.8812,
         lat=37.6588,
         radius_m=35.0,
-        priority=85,
-        priority_reasons=({"code": "LIVE_WIRE_RISK", "label": "Possible live wire", "points": 40},),
     ),
 )
 
@@ -219,7 +244,8 @@ def _rows(now: datetime) -> list[tuple[type[Base], list[dict[str, Any]]]]:
                 "prompt_version": SEED_PROMPT_VERSION,
                 "damage_type": r.damage_type,
                 "severity": r.severity,
-                "hazards": r.hazards,
+                "hazards": r.hazards.model_dump(mode="json"),
+                "raw_output": r.output().model_dump(mode="json"),
                 "created_at": at,
             }
         )
@@ -237,8 +263,6 @@ def _rows(now: datetime) -> list[tuple[type[Base], list[dict[str, Any]]]]:
                 "damage_type": inc.damage_type,
                 "centroid": _point(inc.lon, inc.lat),
                 "radius_m": inc.radius_m,
-                "priority": inc.priority,
-                "priority_reasons": list(inc.priority_reasons),
                 "report_count": 1 + len(inc.merges),
                 # The create and each merge are membership changes, and each one bumps the version.
                 "version": 1 + len(inc.merges),
@@ -297,8 +321,13 @@ def _rows(now: datetime) -> list[tuple[type[Base], list[dict[str, Any]]]]:
     ]
 
 
-def seed(session: Session) -> dict[str, int]:
-    """Insert any missing seed rows in the caller's transaction. Returns rows inserted per table."""
+def seed(session: Session, settings: Settings | None = None) -> dict[str, int]:
+    """Insert any missing seed rows and rank the seeded incidents, in the caller's transaction.
+    Returns rows inserted per table."""
+    settings = settings or get_settings()
+    ranking = DefaultPriorityManager(
+        load_rules(settings.priority_rules_path), settings.extraction_min_confidence
+    )
     now: datetime = session.scalars(func.now()).one()
     inserted: dict[str, int] = {}
     for model, rows in _rows(now):
@@ -310,6 +339,7 @@ def seed(session: Session) -> dict[str, int]:
             .returning(table.c.id)
         )
         inserted[table.name] = len(result.all())
+    ranking.recalculate(session, [seed_id(inc.key) for inc in INCIDENTS])
     return inserted
 
 

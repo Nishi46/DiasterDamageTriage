@@ -4,7 +4,7 @@ FRONTEND := frontend
 COMPOSE := docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help up down reset migrate test test-backend test-frontend lint fmt seed
+.PHONY: help up down reset migrate test test-backend test-frontend lint fmt seed recompute
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -42,3 +42,6 @@ fmt: ## Format and auto-fix backend code
 
 seed: ## Insert sample reports and incidents (safe to run twice)
 	cd $(BACKEND) && uv run python -m app.scripts.seed
+
+recompute: ## Rescore every open incident after a rules.yaml change (restart api and worker too)
+	cd $(BACKEND) && uv run python -m app.priority.recompute

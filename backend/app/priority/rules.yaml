@@ -1,0 +1,40 @@
+# Priority rules (Feature 6). Points add up to the priority, capped at max_score.
+# Change a weight here, restart the api and worker, then run `make recompute`.
+version: "v1"
+base_by_type:            # one reason: TYPE_<NAME>
+  downed_line: 25
+  flooding: 15
+  fallen_tree: 10
+  road_damage: 10
+hazards:
+  live_wire:        { code: LIVE_WIRE,        label: "Live wire reported",        points: 40 }
+  road_blocked:     { code: ROAD_BLOCKED,     label: "Road is blocked",           points: 25 }
+  structure_hit:    { code: STRUCTURE_HIT,    label: "Building or structure hit", points: 20 }
+  vehicle_involved: { code: VEHICLE_INVOLVED, label: "Vehicle involved",          points: 15 }
+water_depth:
+  deep:    { code: DEEP_WATER,    label: "Deep water",    points: 20 }
+  shallow: { code: SHALLOW_WATER, label: "Shallow water", points: 5 }
+severity:                # max across confident members
+  high:   { code: SEVERITY_HIGH,   label: "Rated high severity",   points: 15 }
+  medium: { code: SEVERITY_MEDIUM, label: "Rated medium severity", points: 8 }
+  low:    { code: SEVERITY_LOW,    label: "Rated low severity",    points: 0 }
+corroboration:           # extra reports beyond the first
+  code: MULTIPLE_REPORTS
+  label_template: "{n} reports of this incident"
+  points_per_extra_report: 3
+  max_points: 12
+unclassified:
+  code: NEEDS_REVIEW
+  label: "Couldn't classify automatically — needs review"
+  points: 20
+informational:           # always 0 points
+  low_confidence:   { code: LOW_CONFIDENCE,   label: "Low confidence — check photos" }
+  people_in_danger: { code: PEOPLE_IN_DANGER, label: "Possible emergency — advise 911" }
+  single_report:    { code: SINGLE_REPORT,    label: "Based on 1 report" }  # D11: one active report
+near_sensitive_site:     # disabled until POI data exists (Feature 13)
+  enabled: false
+  code: NEAR_SENSITIVE_SITE
+  label: "Near {place}"
+  points: 10
+  radius_m: 200
+max_score: 100

@@ -69,3 +69,31 @@ def test_backoff_cap_below_base_is_rejected(clean_env: pytest.MonkeyPatch) -> No
 
     with pytest.raises(ValidationError, match="queue_backoff_max_s"):
         Settings(_env_file=None)
+
+
+def test_priority_rules_path_defaults_to_the_packaged_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("PRIORITY_RULES_PATH", raising=False)
+    settings = Settings(_env_file=None)
+
+    assert settings.priority_rules_path.is_absolute()
+    assert settings.priority_rules_path.is_file()
+    assert settings.priority_rules_path.name == "rules.yaml"
+
+
+def test_priority_rules_path_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PRIORITY_RULES_PATH", "/etc/triage/rules.yaml")
+
+    assert str(Settings(_env_file=None).priority_rules_path) == "/etc/triage/rules.yaml"
+
+
+def test_recompute_chunking_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PRIORITY_RECOMPUTE_CHUNK_SIZE", raising=False)
+    monkeypatch.delenv("PRIORITY_RECOMPUTE_MAX_CHUNKS", raising=False)
+    settings = Settings(_env_file=None)
+
+    assert settings.priority_recompute_chunk_size == 200
+    assert settings.priority_recompute_max_chunks == 500
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, priority_recompute_chunk_size=0)

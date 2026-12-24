@@ -5,7 +5,7 @@ from http import HTTPStatus
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
-from fastapi import Cookie, Depends
+from fastapi import Cookie, Depends, Request
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.errors import ApiError
@@ -23,6 +23,7 @@ from app.managers.intake_manager import INTAKE_BUCKET, IntakeManager
 from app.media.local import LocalMediaStore
 from app.media.photo import PhotoLimits, PhotoProcessor
 from app.media.store import MediaStore
+from app.priority.rules import PriorityRules
 from app.queue.base import Queue
 from app.queue.postgres import PostgresQueue
 from app.rate_limit import RateLimiter
@@ -125,9 +126,10 @@ DispatcherDep = Annotated[DispatcherSession, Depends(require_dispatcher)]
 # --- Incident read model (Feature 4) ---
 
 
-def get_priority_scale() -> PriorityScale:
-    # Feature 6 swaps in the scale from its rules file.
-    return DefaultPriorityScale()
+def get_priority_scale(request: Request) -> PriorityScale:
+    # The rules `create_app` loaded, so `priority_capped` uses the scoring's own cap.
+    rules: PriorityRules = request.app.state.priority_rules
+    return DefaultPriorityScale(score=rules.max_score)
 
 
 def get_incident_query_manager(
