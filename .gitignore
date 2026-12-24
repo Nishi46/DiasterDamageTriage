@@ -27,3 +27,6 @@ pgdata/
 
 # Uploaded photos from local development (MEDIA_STORE=local)
 backend/media/
+
+# Eval recorder and storm scratch output (Feature 9); never committed.
+evals/runs/

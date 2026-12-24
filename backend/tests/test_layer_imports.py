@@ -55,3 +55,27 @@ def test_priority_scoring_does_not_import_the_database(path: Path) -> None:
         if _is_database_module(m) or m in {"app.config", "app.db.session"}
     }
     assert offending == set()
+
+
+# Feature 9: the eval (and later storm) modules that reach no database. Only the composition
+# roots (`__main__`, `record`, `run`, `harness`, `tune`) and the repositories they call do.
+EVALS_DIR = APP_DIR / "evals"
+PURE_EVAL_MODULES = [
+    EVALS_DIR / name
+    for name in ("dataset.py", "metrics.py", "results.py", "photos.py", "validate.py", "sheet.py")
+]
+# The storm's pure modules join here once they exist: app/storm/generate.py and checks.py.
+PURE_STORM_MODULES: list[Path] = []
+EVAL_FORBIDDEN = (*DATABASE_PACKAGES, "app.db")
+
+
+@pytest.mark.parametrize(
+    "path", PURE_EVAL_MODULES + PURE_STORM_MODULES, ids=lambda p: p.relative_to(APP_DIR).as_posix()
+)
+def test_pure_eval_modules_do_not_import_the_database(path: Path) -> None:
+    offending = {
+        m
+        for m in _imported_modules(path)
+        if any(m == p or m.startswith(f"{p}.") for p in EVAL_FORBIDDEN)
+    }
+    assert offending == set()

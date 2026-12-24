@@ -56,4 +56,9 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --allow-hosts=127.0.0.1,::1,localhost"
+# The eval baseline gate and the storm replay are slow; `make test-evals` runs them.
+addopts = "-ra --allow-hosts=127.0.0.1,::1,localhost -m 'not eval and not storm'"
+markers = [
+    "eval: replays the committed eval dataset against evals/results/baseline.json",
+    "storm: end-to-end storm replay tests",
+]
