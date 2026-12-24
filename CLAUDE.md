@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project status
 
-Feature 1 (foundation) is built. Features 2–4 (report intake, extraction worker, dispatcher live map) are being built as a thin week-1 slice: `.planning/plans/week-1-slice.md` says which plan tasks are built now and which wait. The source of truth for requirements is `Disaster damage triage project scope.md`. Read it before planning any feature. The plan is in `.planning/epics/disaster-damage-triage.md` (13 features). Each feature's spec is in `.planning/specs/`. `.planning/specs/_shared-contracts.md` is binding for every feature: its *Cross-spec resolutions* section overrides individual specs where they differ (locking order, `received_at`, the `report_effective_locations` view, the replay cache).
+Features 1, 5 and 6 (foundation, merge engine, ranking) are done. Features 2–4 (report intake, extraction worker, dispatcher live map) have their week-1 slice and the week-3 live stream built; the rest of their tasks wait for week 4 (`.planning/plans/week-1-slice.md`). Week 3 is measurement first (D12): Feature 9, the labelled evals and the 500-report storm replay, is in progress (`.planning/plans/week-3.md`). Features 10 (Kafka), 12 (voice) and 13 (landmark location) are cut, as are the Ollama fallback and LangSmith tracing. The source of truth for requirements is `Disaster damage triage project scope.md`. Read it before planning any feature. The plan is in `.planning/epics/disaster-damage-triage.md` (13 features). Each feature's spec is in `.planning/specs/`. `.planning/specs/_shared-contracts.md` is binding for every feature: its *Cross-spec resolutions* section overrides individual specs where they differ (locking order, `received_at`, the `report_effective_locations` view, the replay cache).
 
 ## Commands
 
@@ -27,6 +27,11 @@ Run from the repo root unless a `cd` is shown. The backend tests need the `db` s
 | Format | `make fmt` |
 | Frontend dev server | `cd frontend && npm run dev` (proxies `/api` to `localhost:8000`) |
 | Worker by hand | `cd backend && uv run python -m app.worker.main` |
+| Eval dataset steps | `make evals-template`, `make evals-photos PHOTOS=<dir>`, `make evals-import`, `make evals-version`, `make evals-validate` (guide: `evals/dataset/README.md`) |
+| Record the replay cache (live Gemini; resumable, exit 3 at the daily budget) | `make evals-record` (`MAX_CALLS=N` stops early) |
+| Run the evals on the recorded cache | `make evals-run SPLIT=dev` (or `test`, `all`) |
+| Tune the merge thresholds (dev split only; writes a file, never edits settings) | `make evals-tune` (`GRID=small` for a quick check) |
+| The eval baseline gate (skipped by plain `pytest`) | `make test-evals` |
 
 ## Code layout
 
@@ -41,6 +46,7 @@ Run from the repo root unless a `cd` is shown. The backend tests need the `db` s
 - **Ranking:** rules live in `backend/app/priority/rules.yaml` and are checked at startup (a bad file stops the api, the worker and `recompute`). Scoring in `app/priority/` is pure. Unclassified incidents score as needs review; NULL only means a row from before Feature 6, so run `make recompute` once after deploying it and after any rules change.
 - **Low confidence (D9):** an extraction below `EXTRACTION_MIN_CONFIDENCE` places its report as unclassified and is never merged by type. `app/repositories/shared_sql.py` holds the one view stub and the one current-extraction ordering.
 - **Test database:** tests use `TEST_DATABASE_URL` (default `triage_test`), which `tests/conftest.py` drops, re-creates and migrates once per run and truncates between tests. The run refuses to start unless that database's name ends in `_test` and differs from `DATABASE_URL`'s.
+- **Evals (Feature 9):** code in `backend/app/evals/`, data in the root `evals/` (`dataset/` is committed, `cache/` holds the recorded JSONL replay cache, `runs/` is scratch and ignored). The tools reach the system only through intake (with `SIMULATOR_TOKEN`), `build_worker` and their own repositories, each on a throwaway database whose name must end in `_eval` (`app/db/maintenance.py` checks it). Only `evals record` ever calls a model. `dataset.py`, `metrics.py`, `results.py`, `photos.py`, `validate.py` and `sheet.py` are pure, which `tests/test_layer_imports.py` enforces. In replay mode the worker reads the database first, then the JSONL cache, and a miss fails the job at once (`REPLAY_CACHE_MISS`); the worker won't start without `REPLAY_CACHE_DIR`.
 - **Ports:** the compose database listens on host port **5435**, not 5432. The API is on 8000. Both bind to 127.0.0.1 only.
 
 ## What this is
@@ -59,9 +65,9 @@ Report form → FastAPI intake → Queue → LangGraph agent (extract + locate) 
 - **Frontend:** React, TypeScript and MapLibre, with OpenFreeMap tiles (no API key).
 - **Backend:** Python, FastAPI, LangChain and LangGraph.
 - **Database:** Postgres with PostGIS (spatial merging) and pgvector (similarity merging). Docker locally, Supabase when hosted.
-- **Queue (decided):** pipeline code talks only to a small queue interface. Build the Postgres implementation first (`FOR UPDATE SKIP LOCKED`) and use it everywhere in weeks 1–2, including the hosted demo. A Kafka implementation of the same interface comes in week 3 and is the first thing cut if week 3 slips. Either way, processing must be idempotent by report ID, because a report can be delivered more than once.
-- **Models:** Gemini API free tier, with Ollama as the local fallback. faster-whisper runs speech to text locally.
-- **Evals and tracing:** pytest, LangSmith free plan and GitHub Actions.
+- **Queue (decided):** pipeline code talks only to a small queue interface, implemented on Postgres (`FOR UPDATE SKIP LOCKED`) everywhere, including the hosted demo. The Kafka adapter was cut (D12); the interface stays, so it could come back. Processing must be idempotent by report ID, because a report can be delivered more than once.
+- **Models:** Gemini API free tier (`gemini-3.5-flash-lite`, and `gemini-embedding-001` at 768 dimensions). The Ollama fallback and voice notes were cut (D12).
+- **Evals:** pytest and the `evals` tools, later run in GitHub Actions in replay mode (Feature 11). LangSmith tracing was cut (D12).
 - **Hosting:** Render free web service, plus Cloudflare Quick Tunnel for live phone testing (browser geolocation needs HTTPS).
 
 ## Design constraints that span multiple components
@@ -93,4 +99,4 @@ These are measured against about 100 hand-labeled, made-up reports. They are tar
 
 ## Priorities if time runs short
 
-Cut voice notes and landmark-based location ("near the school on Maple") first. Both are "should have" features. Crew routing, text message intake and multiple towns are out of scope for now.
+Voice notes, landmark-based location, Kafka, the Ollama fallback and LangSmith tracing are already cut (D12). Next to go, in order, is listed in `.planning/plans/week-3.md`. Crew routing, text message intake and multiple towns are out of scope for now.

@@ -258,3 +258,7 @@ These must be handled before the hosted demo goes live:
 - **Joining incidents on the hosted copy (MEDIUM).** With `MERGE_ALLOW_INCIDENT_MERGE=true`, one crafted report can join two separate real incidents. The sender picks the GPS point and writes text similar to both, and one incident drops off the map until a dispatcher undoes it. Turn the setting off for the hosted demo, or only absorb an incident when its own centroid is within `MERGE_MAX_DISTANCE_M` of the survivor's.
 - **D9 is a quality gate, not a trust boundary (LOW).** The confidence is the model's own number, so text in the report can push a doubtful report over 0.4. Treat model output as untrusted input to merging and ranking, as the prompt-injection item above already says.
 - **Lock waits (LOW).** Worker sessions have no `lock_timeout`, and the damage-type advisory lock is held through priority recalculation. Set a `lock_timeout` for worker sessions.
+
+## Carried over from the Feature 9 phase-2 security review (2026-12-24)
+
+- **Bound `simulated_received_at`** before the hosted demo goes live, if `SIMULATOR_TOKEN` is ever set there. With the token, a report can carry any date, so a leaked token could date reports years away and distort merge windows and ranking. The eval harness uses a fixed 2026 base date and the storm spans hours, so pick a bound that still fits both (for example, within a year of now). The token itself must be at least 32 characters whenever it is set; that check is in config since phase 2.
