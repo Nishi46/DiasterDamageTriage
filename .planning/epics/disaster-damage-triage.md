@@ -33,7 +33,7 @@ After a storm, duplicate and vague damage reports hide what a public works crew 
 | 6 | Priority rules | done | [spec](../specs/priority-rules.md) | [plan](../plans/priority-rules.md) | #5 |
 | 7 | Incident detail with undo and split | spec | [spec](../specs/incident-detail.md) | — | #4, #6 |
 | 8 | Work order approval | spec | [spec](../specs/work-order.md) | — | #7 |
-| 9 | Evals and storm simulator | spec | [spec](../specs/evals-and-storm-simulator.md) | — | #3, #5, #6 |
+| 9 | Evals and storm simulator | planned | [spec](../specs/evals-and-storm-simulator.md) | [plan](../plans/evals-and-storm-simulator.md) | #3, #5, #6 |
 | 10 | Kafka adapter (optional) | cut (D12) | [spec](../specs/kafka-adapter.md) | — | #1, #9 |
 | 11 | Ship: CI, hosting, README, demo | spec | [spec](../specs/ship.md) | — | #8, #9 |
 | 12 | Voice notes (should have) | cut (D12) | [spec](../specs/voice-notes.md) | — | #2, #3 |

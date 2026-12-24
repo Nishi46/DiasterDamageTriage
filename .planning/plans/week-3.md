@@ -2,7 +2,7 @@
 
 **Decided**: 2026-12-24 (option A: measurement first; contracts D12)
 **Builds on**: [week-2](week-2.md) and the W2/W3 tiers of [week-1-slice](week-1-slice.md)
-**Plans**: [live-map](live-map.md) and [extraction-worker](extraction-worker.md) for phase 1 · evals-and-storm-simulator (to be written) for phases 2 and 3
+**Plans**: [live-map](live-map.md) and [extraction-worker](extraction-worker.md) for phase 1 · [evals-and-storm-simulator](evals-and-storm-simulator.md) for phases 2 and 3 (30 tasks)
 **Contracts**: R1–R13 and D1–D12 bind.
 
 ## Goal
@@ -36,7 +36,7 @@ Like the earlier order files, this decides **order and scope only**. What each t
 
 ## Phase 2: the labelled dataset and the eval harness
 
-The Feature 9 spec, first half. It needs an implementation plan first.
+The Feature 9 plan, tasks 1–19. It also builds two pieces week 3 had assumed were done: the simulator token (intake task 10) and the JSONL replay cache (extraction task 19).
 - `evals/dataset/reports.jsonl`, the sheet importer and `evals validate` (coverage minimums, hard cases).
 - **Labelling is yours: about 4 hours,** following the spec's guidance: about 40 true incidents, then 1–6 reports each, mostly your own photos.
 - **Filling the extraction cache needs live Gemini calls,** about 2 per report plus repairs, so roughly 200–220 calls for 100 reports. That is the whole free daily budget, so plan on two days, or split the dataset in half. The budget guard pauses instead of failing, so a run that hits the limit resumes the next day.
@@ -67,7 +67,7 @@ The queue interface, the `Extractor` interface and the model router keep the doo
 ## Rough size
 
 - Phase 1: about 12–14 hours.
-- Phase 2: about 8–10 hours of building, plus about 4 hours of your labelling and two days of Gemini quota.
-- Phase 3: about 4–6 hours.
+- Phase 2: about 15 hours of building (the plan's estimate), plus about 4 hours of your labelling and two days of Gemini quota.
+- Phase 3: about 6 hours (the plan's estimate).
 
-Total **24–30 hours** of building, plus the labelling. Over the 15-hour week again. If it runs long, phase 3's extra reports (latency, queue depth) and the D11 experiment go first. The 0-lost and 0-duplicate checks never do.
+Total **33–35 hours** of building, plus the labelling: more than two 15-hour weeks of work, so expect phase 3 or the D11 experiment to slip into week 4. Over the 15-hour week again. If it runs long, cut in the plan's order: compose mode, the extra storm statistics, threshold tuning, `--orders`, then the D11 experiment. The 0-lost and 0-duplicate checks never do.
