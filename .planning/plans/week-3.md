@@ -71,3 +71,10 @@ The queue interface, the `Extractor` interface and the model router keep the doo
 - Phase 3: about 6 hours (the plan's estimate).
 
 Total **33–35 hours** of building, plus the labelling: more than two 15-hour weeks of work, so expect phase 3 or the D11 experiment to slip into week 4. Over the 15-hour week again. If it runs long, cut in the plan's order: compose mode, the extra storm statistics, threshold tuning, `--orders`, then the D11 experiment. The 0-lost and 0-duplicate checks never do.
+
+## Found during the phase-1 build and review (2026-12-24)
+
+- **Phase 1 is built:** the heartbeat and lease keeper, the live stream (`GET /stream`, capped at `STREAM_MAX_SUBSCRIBERS`, ending when the session expires), held list updates, the queue badge, and the paused banner (daily budget only). Gemini's embedding retry delay is clamped between `RATE_WINDOW` and `EMBEDDING_MAX_RETRY_DELAY_S`.
+- **A paid answer is lost on a non-rate-limit embedding failure** (a network error, say): only rate-limited embeddings save the model's answer for reuse, so the next attempt pays again. It costs quota, not correctness. Save `raw_output` there too if the recording runs short of quota.
+- **One dispatcher can hold every stream slot.** Acceptable with one shared password; add a per-session cap if real accounts arrive.
+- **Feature 9:** failed rows can carry `raw_output.saved_generation`; they are not successes. `DEFERRED: ` rows are deferrals; `EMBEDDING_FAILED: Gemini rate-limited the embedding again` rows are real failed attempts. `QUEUE_LEASE_S` is whole seconds, so the chaos run's shortest lease is 1 s.
