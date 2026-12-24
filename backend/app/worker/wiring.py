@@ -7,6 +7,7 @@ whose rules file is checked here at start. Live mode routes model calls through
 
 import logging
 from dataclasses import dataclass
+from datetime import timedelta
 
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -45,6 +46,7 @@ from app.queue.postgres import PostgresQueue
 from app.queue.topics import EXTRACT_REPORT_TOPIC
 from app.repositories.gemini_usage_repository import GeminiUsageRepository
 from app.worker.handlers import ExtractReportHandler
+from app.worker.lease import heartbeat_interval_s
 from app.worker.main import Worker
 
 logger = logging.getLogger(__name__)
@@ -141,7 +143,10 @@ def build_embedding_caller(
     if settings.extraction_mode is ExtractionMode.REPLAY:
         return SingleEmbeddingCaller(embedder)
     return GuardedEmbedder(
-        gemini=embedder, guard=_budget_guard(settings), usage=_gemini_usage_reader(session_factory)
+        gemini=embedder,
+        guard=_budget_guard(settings),
+        usage=_gemini_usage_reader(session_factory),
+        max_retry_delay=timedelta(seconds=settings.embedding_max_retry_delay_s),
     )
 
 
@@ -190,5 +195,10 @@ def build_worker(
         providers.vision.model_name,
         providers.embedder.model_name,
     )
-    handler = ExtractReportHandler(manager, queue, worker_id=settings.worker_id)
+    handler = ExtractReportHandler(
+        manager,
+        queue,
+        worker_id=settings.worker_id,
+        heartbeat_interval_s=heartbeat_interval_s(settings.queue_lease_s),
+    )
     return Worker(queue, {EXTRACT_REPORT_TOPIC: handler}, settings)

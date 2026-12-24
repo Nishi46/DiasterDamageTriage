@@ -4,10 +4,12 @@ Week 2 has one provider. Ollama (week 3) slots in at the two marked points: when
 blocks Gemini, and when Gemini fails in a way a fallback may answer (429, 5xx, timeout).
 Until then, a blocked budget defers the job and every Gemini generation error fails the
 call. Embeddings pass the same guard and count against the same budget; a rate-limited
-embedding defers the job too, since the generation it follows has already been paid for.
+embedding defers the job too (by Gemini's retry delay when it gives one), since the
+generation it follows has already been paid for.
 """
 
 from collections.abc import Callable
+from datetime import timedelta
 
 from app.domain.enums import ExtractionPauseReason
 from app.extraction.budget import RATE_WINDOW, BudgetDecision, BudgetGuard, GeminiUsage
@@ -58,10 +60,18 @@ class ModelRouter:
 
 
 class GuardedEmbedder:
-    def __init__(self, *, gemini: Embedder, guard: BudgetGuard, usage: UsageReader) -> None:
+    def __init__(
+        self,
+        *,
+        gemini: Embedder,
+        guard: BudgetGuard,
+        usage: UsageReader,
+        max_retry_delay: timedelta,
+    ) -> None:
         self._gemini = gemini
         self._guard = guard
         self._usage = usage
+        self._max_retry_delay = max_retry_delay
 
     @property
     def model_name(self) -> str:
@@ -76,13 +86,25 @@ class GuardedEmbedder:
             vector = self._gemini.embed(text)
         except EmbeddingFailed as err:
             if err.rate_limited:
+                wait = self._retry_wait(err.retry_after_s)
                 raise ExtractionDeferred(
                     ExtractionPauseReason.RATE_LIMIT,
-                    usage.now + RATE_WINDOW,
+                    usage.now + wait,
                     gemini_calls=_CALLS_PER_REQUEST,
+                    embedding_rate_limited=True,
                 ) from err
             raise EmbeddingCallFailed(err, gemini_calls=_CALLS_PER_REQUEST) from err
         return RoutedEmbedding(vector=vector, gemini_calls=_CALLS_PER_REQUEST)
+
+    def _retry_wait(self, retry_after_s: float | None) -> timedelta:
+        """Gemini's retry delay, kept between our own rate window (sooner would only hit the
+        429 again) and the configured cap (a bogus huge delay would park the job)."""
+        if retry_after_s is None:
+            return RATE_WINDOW
+        # Clamped in seconds: timedelta overflows on an absurd value such as 1e20.
+        lower_s = RATE_WINDOW.total_seconds()
+        upper_s = max(self._max_retry_delay.total_seconds(), lower_s)
+        return timedelta(seconds=min(max(retry_after_s, lower_s), upper_s))
 
 
 def _deferral(decision: BudgetDecision) -> ExtractionDeferred:

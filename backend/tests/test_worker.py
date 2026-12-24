@@ -84,6 +84,9 @@ class FakeQueue:
     def defer(self, job_id: uuid.UUID, worker_id: str, run_at: datetime, reason: str) -> None:
         raise NotImplementedError
 
+    def heartbeat(self, job_id: uuid.UUID, worker_id: str) -> bool:
+        raise NotImplementedError
+
     def stats(self) -> dict[str, int]:
         raise NotImplementedError
 

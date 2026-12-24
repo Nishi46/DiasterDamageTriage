@@ -12,6 +12,12 @@ had already called Gemini (a first answer whose repair was blocked, or a generat
 embedding was), it also writes a failed row with code DEFERRED that records those calls,
 so the budget counts them; a deferral before any call writes no row.
 
+When the embedding is what was stopped, that row also keeps the valid answer, and the
+next run of the report reuses it instead of paying for another generation. Gemini 429s on
+embeddings defer a job at most `EMBEDDING_MAX_DEFERRALS` times; after that each one fails
+the attempt, so a quota that stays exhausted ends the job through the attempt limit (the
+final attempt places the report unclassified).
+
 The manager never touches the queue. It returns an `ExtractionResult`, and the worker's
 handler turns that into exactly one queue call.
 """
@@ -35,13 +41,14 @@ from app.domain.extraction_records import (
     NO_MODEL,
     NewFailedExtraction,
     NewSucceededExtraction,
+    saved_generation_raw_output,
 )
 from app.extraction.graph import ExtractionGraph, ExtractionState, build_graph
 from app.extraction.inputs import PhotoUnreadable, ReportInputLoader
 from app.extraction.model_calls import EmbeddingCaller, EmbeddingCallFailed, ExtractionDeferred
 from app.extraction.prompts import Prompt, render
 from app.extraction.providers.base import EMBEDDING_DIMENSIONS
-from app.extraction.structured import ExtractionFailed, StructuredExtractor
+from app.extraction.structured import ExtractionAttempt, ExtractionFailed, StructuredExtractor
 from app.managers.placement_protocols import IncidentPipeline
 from app.repositories.extraction_pause_repository import ExtractionPauseRepository
 from app.repositories.extraction_repository import ExtractionRepository
@@ -235,6 +242,23 @@ class ExtractionManager:
         return {"report_input": report_input, "request": render(self._prompt, report_input)}
 
     def call_model(self, state: ExtractionState) -> dict[str, Any]:
+        report_id = state["report_id"]
+        with self._session_factory() as session:
+            saved = ExtractionRepository(session).saved_generation(
+                report_id, self._settings.prompt_version
+            )
+        if saved is not None:
+            # An earlier run paid for this answer and only its embedding was stopped.
+            logger.info("Report %s: reusing the answer saved by an earlier run", report_id)
+            return {
+                "attempt_result": ExtractionAttempt(
+                    output=saved.output,
+                    model=saved.model,
+                    gemini_calls=0,
+                    latency_ms=saved.latency_ms or 0,
+                    repaired=False,
+                )
+            }
         try:
             return {"attempt_result": self._extractor.extract(state["request"])}
         except ExtractionFailed as failure:
@@ -250,10 +274,23 @@ class ExtractionManager:
             for part in (attempt.output.summary, report_input.text, report_input.transcript)
             if part
         )
+        raw_output: dict[str, Any] | None = None
         try:
             routed = self._embedder.embed(text)
-        except ExtractionDeferred as deferred:
-            return self._defer(state, deferred.after(attempt.gemini_calls, model=attempt.model))
+        except ExtractionDeferred as stopped:
+            deferred = stopped.after(attempt.gemini_calls, model=attempt.model)
+            raw_output = saved_generation_raw_output(
+                attempt.output, embedding_rate_limited=deferred.embedding_rate_limited
+            )
+            if not (deferred.embedding_rate_limited and self._embedding_deferrals_spent(state)):
+                return self._defer(state, deferred, raw_output=raw_output)
+            # Gemini keeps refusing embeddings: spend the attempt so the job can end.
+            code = ExtractionErrorCode.EMBEDDING_FAILED
+            message = (
+                f"Gemini rate-limited the embedding again after "
+                f"{self._settings.embedding_max_deferrals} deferrals ({deferred})"
+            )
+            calls = deferred.gemini_calls
         except EmbeddingCallFailed as err:
             code, message = err.cause.code, err.cause.message
             calls = attempt.gemini_calls + err.gemini_calls
@@ -271,6 +308,7 @@ class ExtractionManager:
                 model=attempt.model,
                 gemini_calls=calls,
                 latency_ms=self._elapsed_ms(state),
+                raw_output=raw_output,
             ),
         }
 
@@ -335,7 +373,20 @@ class ExtractionManager:
 
     # Helpers.
 
-    def _defer(self, state: ExtractionState, deferred: ExtractionDeferred) -> dict[str, Any]:
+    def _embedding_deferrals_spent(self, state: ExtractionState) -> bool:
+        with self._session_factory() as session:
+            deferrals = ExtractionRepository(session).embedding_rate_limit_deferrals(
+                state["report_id"], self._settings.prompt_version
+            )
+        return deferrals >= self._settings.embedding_max_deferrals
+
+    def _defer(
+        self,
+        state: ExtractionState,
+        deferred: ExtractionDeferred,
+        *,
+        raw_output: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Gemini can't take the call: pause extraction and postpone the job; the handler
         refunds the attempt. Calls already made are recorded in a failed row, in the same
         transaction, because the budget is counted from `report_extractions`."""
@@ -351,6 +402,7 @@ class ExtractionManager:
                         error=f"{ExtractionErrorCode.DEFERRED}: {deferred}",
                         latency_ms=self._elapsed_ms(state),
                         gemini_calls=deferred.gemini_calls,
+                        raw_output=raw_output,
                     )
                 )
             ExtractionPauseRepository(session).set_paused(deferred.reason, deferred.resumes_at)
@@ -370,7 +422,10 @@ class ExtractionManager:
     @staticmethod
     def _called_gemini(state: ExtractionState) -> bool:
         attempt = state.get("attempt_result")
-        return state.get("cached") is None and attempt is not None and attempt.gemini_calls > 0
+        if state.get("cached") is not None or attempt is None:
+            return False
+        # A reused answer costs no generation, but its embedding still reached Gemini.
+        return attempt.gemini_calls + state.get("embedding_calls", 0) > 0
 
     def _insert_succeeded(self, session: Session, state: ExtractionState) -> uuid.UUID:
         repo = ExtractionRepository(session)

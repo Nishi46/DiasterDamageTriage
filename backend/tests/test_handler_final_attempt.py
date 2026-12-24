@@ -13,6 +13,7 @@ from app.models.queue_jobs import QueueJob
 from app.queue.postgres import PostgresQueue
 from app.queue.topics import EXTRACT_REPORT_TOPIC
 from app.worker.handlers import ExtractReportHandler
+from app.worker.lease import heartbeat_interval_s
 from tests.extraction.harness import Harness, default_pipeline, make_harness
 
 WORKER_ID = "worker-final"
@@ -35,12 +36,18 @@ class CrashOnSuccessPipeline:
 def _run_one_job(
     session_factory: sessionmaker[Session], harness: Harness, payload: dict[str, str], key: str
 ) -> QueueJob:
-    queue = PostgresQueue(session_factory, Settings(_env_file=None, queue_max_attempts=1))
+    queue_settings = Settings(_env_file=None, queue_max_attempts=1)
+    queue = PostgresQueue(session_factory, queue_settings)
     with session_factory() as session:
         queue.enqueue(session, EXTRACT_REPORT_TOPIC, payload, key)
         session.commit()
     [job] = queue.claim(EXTRACT_REPORT_TOPIC, WORKER_ID, 1)
-    ExtractReportHandler(harness.manager, queue, worker_id=WORKER_ID).handle(job)
+    ExtractReportHandler(
+        harness.manager,
+        queue,
+        worker_id=WORKER_ID,
+        heartbeat_interval_s=heartbeat_interval_s(queue_settings.queue_lease_s),
+    ).handle(job)
     with session_factory() as session:
         row = session.get(QueueJob, job.id)
         assert row is not None

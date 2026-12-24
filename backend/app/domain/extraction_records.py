@@ -2,7 +2,7 @@
 
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final
 
 from app.extraction.schema import ExtractionOutput
 
@@ -59,3 +59,29 @@ class NewFailedExtraction:
 
 # `model` for a failed attempt that never reached a model (unreadable photo, replay miss).
 NO_MODEL = "none"
+
+# Keys in a failed row's `raw_output` when the run had a valid answer but its embedding was
+# stopped (deferred, or failed after too many deferrals). The next run of the report reuses
+# the answer instead of paying for another generation.
+SAVED_GENERATION_KEY: Final = "saved_generation"
+# True when Gemini refused the embedding (429), not our budget guard; such DEFERRED rows
+# count toward EMBEDDING_MAX_DEFERRALS.
+EMBEDDING_RATE_LIMITED_KEY: Final = "embedding_rate_limited"
+
+
+def saved_generation_raw_output(
+    output: ExtractionOutput, *, embedding_rate_limited: bool
+) -> dict[str, Any]:
+    return {
+        SAVED_GENERATION_KEY: output.model_dump(mode="json"),
+        EMBEDDING_RATE_LIMITED_KEY: embedding_rate_limited,
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class SavedGeneration:
+    """A valid answer from an earlier run whose embedding never succeeded."""
+
+    output: ExtractionOutput
+    model: str
+    latency_ms: int | None

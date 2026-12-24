@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.config import Settings
 from app.domain.enums import ExtractionErrorCode, ExtractionPauseReason, ExtractionStatus
 from app.domain.extraction_pause import NOT_PAUSED, ExtractionPause
 from app.extraction.budget import RATE_WINDOW, BudgetGuard, GeminiUsage
@@ -50,7 +51,12 @@ def _router_harness(
         model=model,
         embedder=embedder,
         caller=ModelRouter(gemini=model, guard=guard, usage=usage),
-        embedding_caller=GuardedEmbedder(gemini=embedder, guard=guard, usage=usage),
+        embedding_caller=GuardedEmbedder(
+            gemini=embedder,
+            guard=guard,
+            usage=usage,
+            max_retry_delay=timedelta(seconds=Settings(_env_file=None).embedding_max_retry_delay_s),
+        ),
     )
 
 

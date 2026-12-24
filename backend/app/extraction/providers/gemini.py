@@ -197,6 +197,9 @@ class GeminiEmbedder:
                 self._model,
                 code,
                 rate_limited=isinstance(mapped, ModelRateLimited),
+                retry_after_s=mapped.retry_after_s
+                if isinstance(mapped, ModelRateLimited)
+                else None,
             ) from err
         except httpx.TransportError as err:
             raise EmbeddingFailed(

@@ -1,6 +1,6 @@
 """Quota protection end to end: real queue and database, fake providers, the real wiring."""
 
-from datetime import UTC
+from datetime import UTC, timedelta
 from typing import Any
 
 import pytest
@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.domain.enums import ExtractionPauseReason, JobStatus
+from app.extraction.budget import RATE_WINDOW
 from app.extraction.providers.base import EmbeddingFailed, ModelAuthRejected
 from app.models.incidents import Incident, IncidentReport
 from app.models.reports import ReportExtraction
@@ -16,6 +17,9 @@ from tests.extraction.fakes import FakeEmbedder, FakeVisionModel
 from tests.extraction.harness import GEMINI
 from tests.factories import make_extraction, make_report
 from tests.test_worker_e2e import Rig, _settings
+
+# Above RATE_WINDOW, so it's honoured as Gemini sent it.
+RETRY_DELAY_S = 90
 
 DAILY = 3
 
@@ -119,3 +123,51 @@ def test_an_embedding_rate_limit_defers_the_job_and_refunds_the_attempt(
     # The generation and the rate-limited embedding both count against the budget.
     assert row.gemini_calls == 2
     assert rig.count(IncidentReport) == 0
+
+
+def test_an_embedding_quota_that_stays_exhausted_ends_the_job_unclassified(
+    session_factory: sessionmaker[Session], rigs: list[Rig]
+) -> None:
+    max_attempts, max_deferrals = 2, 2
+    limited = EmbeddingFailed(
+        "Gemini 429 RESOURCE_EXHAUSTED",
+        "gemini-embedding-001",
+        rate_limited=True,
+        retry_after_s=RETRY_DELAY_S,
+    )
+    rig = Rig(
+        session_factory,
+        _settings(queue_max_attempts=max_attempts, embedding_max_deferrals=max_deferrals),
+        embedder=FakeEmbedder(error=limited),
+    )
+    rigs.append(rig)
+    report_id = rig.submit()
+
+    rig.run_until_idle()
+    first = rig.job(report_id)
+    with session_factory() as session:
+        now = session.execute(select(func.now())).scalar_one()
+    # Deferred by Gemini's retryDelay, not the fixed one-minute window (its floor).
+    assert now + RATE_WINDOW < first.run_at <= now + timedelta(seconds=RETRY_DELAY_S)
+    runs = 1
+    while rig.job(report_id).status != JobStatus.FAILED:
+        assert runs <= max_deferrals + max_attempts, "the job never ended"
+        rig.make_due()
+        rig.run_until_idle()
+        runs += 1
+
+    job = rig.job(report_id)
+    assert runs == max_deferrals + max_attempts
+    assert job.attempts == max_attempts
+    assert job.last_error is not None
+    assert job.last_error.startswith("EMBEDDING_FAILED: ")
+    # One generation for the whole job; every embedding was a Gemini call too.
+    assert len(rig.model.calls) == 1
+    assert len(rig.embedder.calls) == runs
+    deferred = ReportExtraction.error.startswith("DEFERRED: ")
+    assert rig.count(ReportExtraction, deferred) == max_deferrals
+    with session_factory() as session:
+        link = session.scalars(
+            select(IncidentReport).where(IncidentReport.report_id == report_id)
+        ).one()
+        assert session.get_one(Incident, link.incident_id).damage_type is None

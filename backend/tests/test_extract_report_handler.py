@@ -13,6 +13,8 @@ from app.queue.base import Job
 from app.worker.handlers import ExtractReportHandler
 
 WORKER_ID = "worker-test"
+# Never reached: these handlers finish at once, and the keeper stops on exit.
+HEARTBEAT_INTERVAL_S = 3600.0
 
 
 class RecordingQueue:
@@ -40,6 +42,10 @@ class RecordingQueue:
     def defer(self, job_id: uuid.UUID, worker_id: str, run_at: datetime, reason: str) -> None:
         self.calls.append(("defer", job_id, worker_id, reason))
         self.deferred_until.append(run_at)
+
+    def heartbeat(self, job_id: uuid.UUID, worker_id: str) -> bool:
+        self.calls.append(("heartbeat", job_id, worker_id, None))
+        return True
 
     def stats(self) -> dict[str, int]:
         raise NotImplementedError
@@ -107,7 +113,9 @@ def _handle(
         payload if payload is not None else {"report_id": str(uuid.uuid4())},
         attempts=attempts,
     )
-    ExtractReportHandler(manager, queue, worker_id=WORKER_ID).handle(job)
+    ExtractReportHandler(
+        manager, queue, worker_id=WORKER_ID, heartbeat_interval_s=HEARTBEAT_INTERVAL_S
+    ).handle(job)
     return queue, manager, job
 
 
