@@ -97,9 +97,12 @@ def test_pipeline_uses_the_spatial_merge_manager_with_configured_thresholds() ->
     assert pipeline.merge.thresholds.min_similarity == 0.8
 
 
-def test_build_worker_in_replay_mode(session_factory: sessionmaker[Session]) -> None:
+def test_build_worker_in_replay_mode(
+    session_factory: sessionmaker[Session], tmp_path: Path
+) -> None:
     worker = wiring.build_worker(
-        _settings(extraction_mode=ExtractionMode.REPLAY), session_factory=session_factory
+        _settings(extraction_mode=ExtractionMode.REPLAY, replay_cache_dir=tmp_path),
+        session_factory=session_factory,
     )
 
     try:

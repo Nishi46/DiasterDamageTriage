@@ -6,8 +6,8 @@ from alembic import command
 from sqlalchemy import Engine, text
 
 from app.db.extensions import REQUIRED_EXTENSIONS
+from app.db.maintenance import alembic_config
 from app.db.session import make_engine
-from tests.conftest import alembic_config
 
 
 def _scalars(engine: Engine, sql: str) -> list[str]:

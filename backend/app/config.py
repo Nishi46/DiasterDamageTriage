@@ -22,6 +22,8 @@ from app.domain.geo import BBox, LonLat
 # The packaged rules file (Feature 6), resolved from this file so the working directory
 # doesn't matter. Settings only point at it; each composition root loads and checks it.
 DEFAULT_PRIORITY_RULES_PATH = Path(__file__).resolve().parent / "priority" / "rules.yaml"
+# A floor, not a setting: the token skips the rate limit and sets received times.
+SIMULATOR_TOKEN_MIN_LENGTH = 32
 
 
 def _default_worker_id() -> str:
@@ -133,6 +135,20 @@ class Settings(BaseSettings):
     simulator_token: SecretStr | None = None
     voice_enabled: bool = False
 
+    # Evals and the storm simulator (Feature 9). Each run gets its own `_eval` database on
+    # the compose server; app.db.maintenance refuses any other name. The paths are relative
+    # to backend/, where the commands run. A blank REPLAY_MODEL means GEMINI_MODEL.
+    eval_database_url: str = "postgresql+psycopg://triage:triage@localhost:5435/triage_eval"
+    storm_database_url: str = "postgresql+psycopg://triage:triage@localhost:5435/triage_storm_eval"
+    record_database_url: str = (
+        "postgresql+psycopg://triage:triage@localhost:5435/triage_record_eval"
+    )
+    replay_cache_dir: Path = Path("../evals/cache")
+    replay_model: str = ""
+    evals_dir: Path = Path("../evals")
+    # `evals record` sleeps through a rate-limit wait or retry backoff in steps of at most this.
+    eval_record_max_wait_s: PositiveFloat = 70
+
     @field_validator("town_bbox", mode="before")
     @classmethod
     def _parse_town_bbox(cls, value: Any) -> Any:
@@ -165,6 +181,16 @@ class Settings(BaseSettings):
             return None
         return value
 
+    @field_validator("simulator_token")
+    @classmethod
+    def _simulator_token_is_long(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value()) < SIMULATOR_TOKEN_MIN_LENGTH:
+            raise ValueError(
+                f"SIMULATOR_TOKEN must be at least {SIMULATOR_TOKEN_MIN_LENGTH} characters "
+                "(a long random secret), or empty to grant no simulator rights"
+            )
+        return value
+
     @model_validator(mode="after")
     def _backoff_cap_not_below_base(self) -> Self:
         if self.queue_backoff_max_s < self.queue_backoff_base_s:
@@ -177,6 +203,12 @@ class Settings(BaseSettings):
     def _town_center_inside_bbox(self) -> Self:
         if not self.town_bbox.contains(self.town_center):
             raise ValueError("town_center must be inside town_bbox")
+        return self
+
+    @model_validator(mode="after")
+    def _replay_model_defaults_to_gemini_model(self) -> Self:
+        if not self.replay_model.strip():
+            self.replay_model = self.gemini_model
         return self
 
     @model_validator(mode="after")

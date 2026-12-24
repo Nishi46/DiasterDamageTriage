@@ -32,7 +32,7 @@ def test_defaults_come_through(env: pytest.MonkeyPatch) -> None:
 
 def test_passcode_required_follows_the_setting(env: pytest.MonkeyPatch) -> None:
     env.setenv("INTAKE_PASSCODE", "open-sesame-42")
-    env.setenv("SIMULATOR_TOKEN", "sim-token-99")
+    env.setenv("SIMULATOR_TOKEN", "sim-token-99-long-enough-for-thirty-two")
     env.setenv("VOICE_ENABLED", "true")
 
     config = ConfigManager(Settings(_env_file=None)).public_config()
@@ -41,4 +41,4 @@ def test_passcode_required_follows_the_setting(env: pytest.MonkeyPatch) -> None:
     assert config.voice_enabled is True
     dumped = repr(asdict(config))
     assert "open-sesame-42" not in dumped
-    assert "sim-token-99" not in dumped
+    assert "sim-token-99-long-enough-for-thirty-two" not in dumped

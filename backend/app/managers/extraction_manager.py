@@ -48,6 +48,7 @@ from app.extraction.inputs import PhotoUnreadable, ReportInputLoader
 from app.extraction.model_calls import EmbeddingCaller, EmbeddingCallFailed, ExtractionDeferred
 from app.extraction.prompts import Prompt, render
 from app.extraction.providers.base import EMBEDDING_DIMENSIONS
+from app.extraction.replay_cache import CacheLine, ReplayCache
 from app.extraction.structured import ExtractionAttempt, ExtractionFailed, StructuredExtractor
 from app.managers.placement_protocols import IncidentPipeline
 from app.repositories.extraction_pause_repository import ExtractionPauseRepository
@@ -62,9 +63,12 @@ SUCCEEDED_EXTRACTION_UNIQUE_INDEX = "idx_report_extractions_succeeded_unique"
 ACTIVE_LINK_UNIQUE_INDEX = "idx_incident_reports_report_id_unique"
 
 
-# Failures no retry can fix until a person acts (a rejected API key). The attempt ends the
-# job at once, so it is also treated as the last attempt: the report is placed unclassified.
-JOB_ENDING_ERROR_CODES = frozenset({ExtractionErrorCode.MODEL_AUTH_REJECTED})
+# Failures no retry can fix: a rejected API key (until a person acts), and a replay miss
+# (the cache can't change mid-run, R5). The attempt ends the job at once, so it is also
+# treated as the last attempt: the report is placed unclassified.
+JOB_ENDING_ERROR_CODES = frozenset(
+    {ExtractionErrorCode.MODEL_AUTH_REJECTED, ExtractionErrorCode.REPLAY_CACHE_MISS}
+)
 
 
 def _lost_race(err: IntegrityError) -> bool:
@@ -116,6 +120,7 @@ class ExtractionManager:
         embedder: EmbeddingCaller,
         inputs: ReportInputLoader,
         pipeline: IncidentPipeline,
+        replay_cache: ReplayCache | None = None,
     ) -> None:
         if embedder.model_name != settings.embedding_model:
             raise ValueError(
@@ -129,6 +134,8 @@ class ExtractionManager:
         self._embedder = embedder
         self._inputs = inputs
         self._pipeline = pipeline
+        # Read only in replay mode: live mode (which `evals record` uses) must answer fresh.
+        self._replay_cache = replay_cache
         self._graph: ExtractionGraph = build_graph(self)
 
     def process(
@@ -220,7 +227,10 @@ class ExtractionManager:
         if cached is not None:
             return {"cache_hit": True, "cached": cached}
         if self._settings.extraction_mode is ExtractionMode.REPLAY:
-            # The JSONL replay cache (Feature 9, task 19) is consulted here once it exists.
+            if self._replay_cache is not None:
+                recorded = self._replay_cache.lookup(report.content_hash)
+                if recorded is not None:
+                    return {"cache_hit": True, "recorded": recorded}
             return self._failure(
                 state,
                 ExtractionErrorCode.REPLAY_CACHE_MISS,
@@ -231,7 +241,7 @@ class ExtractionManager:
 
     def copy_cached(self, state: ExtractionState) -> dict[str, Any]:
         # Nothing to fetch: persist_and_place writes the copy (or reuses the report's own
-        # row) inside its transaction, from `cached`.
+        # row) inside its transaction, from `cached` or `recorded`.
         return {}
 
     def build_prompt(self, state: ExtractionState) -> dict[str, Any]:
@@ -447,6 +457,9 @@ class ExtractionManager:
                     source_extraction_id=cached.root_id,
                 )
             )
+        recorded = state.get("recorded")
+        if recorded is not None:
+            return repo.insert_succeeded(self._recorded_extraction(report_id, recorded))
         attempt = state["attempt_result"]
         return repo.insert_succeeded(
             NewSucceededExtraction(
@@ -459,6 +472,22 @@ class ExtractionManager:
                 latency_ms=attempt.latency_ms,
                 gemini_calls=attempt.gemini_calls + state.get("embedding_calls", 0),
             )
+        )
+
+    def _recorded_extraction(
+        self, report_id: uuid.UUID, recorded: CacheLine
+    ) -> NewSucceededExtraction:
+        """A JSONL hit becomes an original row (no source), as the recorded model wrote it."""
+        return NewSucceededExtraction(
+            report_id=report_id,
+            model=recorded.model,
+            prompt_version=self._settings.prompt_version,
+            output=recorded.output,
+            embedding=list(recorded.embedding),
+            embedding_model=recorded.embedding_model,
+            latency_ms=recorded.latency_ms,
+            gemini_calls=0,
+            source_extraction_id=None,
         )
 
     def _failure(

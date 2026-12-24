@@ -33,6 +33,7 @@ from app.extraction.providers.base import (
     VisionModel,
 )
 from app.extraction.providers.gemini import GeminiEmbedder, GeminiVisionModel, make_client
+from app.extraction.replay_cache import ReplayCache, ReplayCacheError
 from app.extraction.structured import StructuredExtractor
 from app.managers.extraction_manager import ExtractionManager
 from app.managers.incident_pipeline import DefaultIncidentPipeline
@@ -150,6 +151,29 @@ def build_embedding_caller(
     )
 
 
+def build_replay_cache(settings: Settings) -> ReplayCache | None:
+    """Replay mode loads the recorded JSONL cache at start; a missing or broken one stops
+    the worker (exit 2). Live mode never reads it, so `evals record` gets fresh answers."""
+    if settings.extraction_mode is not ExtractionMode.REPLAY:
+        return None
+    try:
+        cache = ReplayCache.load(
+            settings.replay_cache_dir,
+            prompt_version=settings.prompt_version,
+            model=settings.replay_model,
+            embedding_model=settings.embedding_model,
+        )
+    except ReplayCacheError as err:
+        raise WorkerSettingsError(f"Replay cache: {err}") from err
+    logger.info(
+        "Replay cache: %d recorded extractions from %s (model %s)",
+        len(cache),
+        settings.replay_cache_dir,
+        settings.replay_model,
+    )
+    return cache
+
+
 def build_manager(
     settings: Settings,
     *,
@@ -157,6 +181,7 @@ def build_manager(
     providers: Providers,
     media: MediaStore,
 ) -> ExtractionManager:
+    pipeline = build_pipeline(settings)
     return ExtractionManager(
         session_factory=session_factory,
         settings=settings,
@@ -168,7 +193,8 @@ def build_manager(
             settings, session_factory=session_factory, embedder=providers.embedder
         ),
         inputs=ReportInputLoader(media, NullTranscriptReader()),
-        pipeline=build_pipeline(settings),
+        pipeline=pipeline,
+        replay_cache=build_replay_cache(settings),
     )
 
 

@@ -30,14 +30,16 @@ def test_config_returns_the_public_settings() -> None:
 
 def test_passcode_required_when_the_passcode_is_set() -> None:
     settings = Settings(
-        _env_file=None, intake_passcode="very-secret-code", simulator_token="sim-secret-token"
+        _env_file=None,
+        intake_passcode="very-secret-code",
+        simulator_token="sim-secret-token-long-enough-for-32",
     )
     response = client_with(settings).get(CONFIG_PATH)
 
     assert response.status_code == 200
     assert response.json()["passcode_required"] is True
     assert "very-secret-code" not in response.text
-    assert "sim-secret-token" not in response.text
+    assert "sim-secret-token-long-enough-for-32" not in response.text
 
 
 def test_config_needs_no_login() -> None:

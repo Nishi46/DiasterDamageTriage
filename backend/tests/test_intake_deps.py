@@ -9,7 +9,6 @@ from app.api.deps import (
     location_rules_from,
     photo_limits_from,
 )
-from app.api.intake_access import get_intake_access
 from app.config import Settings
 from app.managers.auth_manager import DISPATCHER_LOGIN_BUCKET
 from app.media.local import LocalMediaStore
@@ -54,7 +53,3 @@ def test_rules_and_limits_come_from_settings() -> None:
 def test_config_manager_is_built_from_settings() -> None:
     settings = Settings(_env_file=None, town_name="Testville", town_center="-121.9,37.65")
     assert get_config_manager(settings).public_config().town_name == "Testville"
-
-
-def test_w1_intake_access_is_always_resident() -> None:
-    assert get_intake_access().simulator is False

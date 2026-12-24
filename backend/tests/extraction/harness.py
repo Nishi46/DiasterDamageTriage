@@ -19,6 +19,7 @@ from app.extraction.model_calls import (
     SingleModelCaller,
 )
 from app.extraction.prompts import load_prompt
+from app.extraction.replay_cache import ReplayCache
 from app.extraction.structured import StructuredExtractor
 from app.managers.extraction_manager import ExtractionManager, ExtractionResult
 from app.managers.incident_pipeline import DefaultIncidentPipeline
@@ -90,6 +91,7 @@ def make_harness(
     pipeline: IncidentPipeline | None = None,
     caller: ModelCaller | None = None,
     embedding_caller: EmbeddingCaller | None = None,
+    replay_cache: ReplayCache | None = None,
 ) -> Harness:
     settings = Settings(
         _env_file=None,
@@ -108,6 +110,7 @@ def make_harness(
         embedder=embedding_caller or SingleEmbeddingCaller(embedder),
         inputs=ReportInputLoader(media, NullTranscriptReader()),
         pipeline=pipeline or default_pipeline(settings),
+        replay_cache=replay_cache,
     )
     return Harness(manager, model, embedder, media, session_factory)
 

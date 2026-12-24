@@ -36,9 +36,27 @@ def limiter() -> RateLimiter:
     return RateLimiter({"intake": 10})
 
 
+SIMULATOR_TOKEN = "sim-token-for-the-api-tests-0123456789"
+
+
 @pytest.fixture
 def app(session_factory: sessionmaker[Session], media_dir: Path, limiter: RateLimiter) -> FastAPI:
-    settings = Settings(_env_file=None, media_local_dir=media_dir, intake_passcode=None)
+    return build_app(session_factory, media_dir, limiter)
+
+
+def build_app(
+    session_factory: sessionmaker[Session],
+    media_dir: Path,
+    limiter: RateLimiter,
+    *,
+    simulator_token: str | None = None,
+) -> FastAPI:
+    settings = Settings(
+        _env_file=None,
+        media_local_dir=media_dir,
+        intake_passcode=None,
+        simulator_token=simulator_token,
+    )
     app = create_app(settings)
 
     def override_session() -> Iterator[Session]:
@@ -273,3 +291,59 @@ def test_repeat_from_another_ip_returns_200_same_body(app: FastAPI, session: Ses
     assert second.status_code == 200
     assert second.json() == first.json()
     assert count(session, Report) == 1
+
+
+@pytest.fixture
+def simulator_app(
+    session_factory: sessionmaker[Session], media_dir: Path, limiter: RateLimiter
+) -> FastAPI:
+    return build_app(session_factory, media_dir, limiter, simulator_token=SIMULATOR_TOKEN)
+
+
+def test_the_simulator_token_skips_the_rate_limit(simulator_app: FastAPI) -> None:
+    client = TestClient(simulator_app, headers={"X-Simulator-Token": SIMULATOR_TOKEN})
+
+    statuses = [client.post(REPORTS_PATH, data=fields()).status_code for _ in range(15)]
+
+    assert statuses == [201] * 15
+
+
+def test_the_simulator_token_allows_source_received_time_and_sim_ids(
+    simulator_app: FastAPI, session: Session
+) -> None:
+    client = TestClient(simulator_app, headers={"X-Simulator-Token": SIMULATOR_TOKEN})
+    received_at = datetime(2026, 1, 15, 8, 0, 0, 1000, tzinfo=UTC)
+
+    response = client.post(
+        REPORTS_PATH,
+        data=fields(
+            client_submission_id="sim:x:1",
+            source="eval",
+            simulated_received_at=received_at.isoformat().replace("+00:00", "Z"),
+        ),
+    )
+
+    assert response.status_code == 201
+    report = session.scalars(select(Report)).one()
+    assert report.client_submission_id == "sim:x:1"
+    assert report.source == "eval"
+    assert report.received_at == received_at
+
+
+def test_a_wrong_simulator_token_is_treated_as_a_resident(simulator_app: FastAPI) -> None:
+    client = TestClient(simulator_app, headers={"X-Simulator-Token": "not-the-token"})
+
+    assert client.post(REPORTS_PATH, data=fields(source="eval")).status_code == 422
+    for _ in range(10):
+        assert client.post(REPORTS_PATH, data=fields()).status_code == 201
+    assert client.post(REPORTS_PATH, data=fields()).status_code == 429
+
+
+def test_a_token_header_is_ignored_when_no_token_is_configured(client: TestClient) -> None:
+    response = client.post(
+        REPORTS_PATH,
+        data=fields(source="eval"),
+        headers={"X-Simulator-Token": SIMULATOR_TOKEN},
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["details"][0]["field"] == "source"

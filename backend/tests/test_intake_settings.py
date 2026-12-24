@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.config import MediaStoreKind, Settings
+from app.config import SIMULATOR_TOKEN_MIN_LENGTH, MediaStoreKind, Settings
 from app.domain.geo import BBox, LonLat
 
 INTAKE_ENV_VARS = (
@@ -114,7 +114,7 @@ def test_empty_passcode_and_token_count_as_unset(env: pytest.MonkeyPatch) -> Non
 
 def test_secrets_never_appear_in_repr(env: pytest.MonkeyPatch) -> None:
     env.setenv("INTAKE_PASSCODE", "passcode-value-123")
-    env.setenv("SIMULATOR_TOKEN", "simulator-token-456")
+    env.setenv("SIMULATOR_TOKEN", "simulator-token-456-long-enough-for-32")
     env.setenv("SUPABASE_SERVICE_KEY", "supabase-key-789")
 
     s = Settings(_env_file=None)
@@ -122,7 +122,11 @@ def test_secrets_never_appear_in_repr(env: pytest.MonkeyPatch) -> None:
     assert s.intake_passcode is not None
     assert s.intake_passcode.get_secret_value() == "passcode-value-123"
     text = repr(s) + str(s)
-    for secret in ("passcode-value-123", "simulator-token-456", "supabase-key-789"):
+    for secret in (
+        "passcode-value-123",
+        "simulator-token-456-long-enough-for-32",
+        "supabase-key-789",
+    ):
         assert secret not in text
 
 
@@ -134,3 +138,19 @@ def test_out_of_range_numbers_fail(env: pytest.MonkeyPatch, name: str, value: st
     env.setenv(name, value)
     with pytest.raises(ValidationError, match=name.lower()):
         Settings(_env_file=None)
+
+
+def test_a_short_simulator_token_stops_the_settings_loading(env: pytest.MonkeyPatch) -> None:
+    # The token skips the rate limit and sets received times, so it must not be guessable.
+    env.setenv("SIMULATOR_TOKEN", "x" * (SIMULATOR_TOKEN_MIN_LENGTH - 1))
+    with pytest.raises(ValidationError, match=f"at least {SIMULATOR_TOKEN_MIN_LENGTH}"):
+        Settings(_env_file=None)
+
+
+def test_a_long_enough_simulator_token_is_kept(env: pytest.MonkeyPatch) -> None:
+    token = "x" * SIMULATOR_TOKEN_MIN_LENGTH
+    env.setenv("SIMULATOR_TOKEN", token)
+    s = Settings(_env_file=None)
+    assert s.simulator_token is not None
+    assert s.simulator_token.get_secret_value() == token
+    assert SIMULATOR_TOKEN_MIN_LENGTH == 32

@@ -117,17 +117,20 @@ def test_intake_to_done(session_factory: sessionmaker[Session], rigs: list[Rig])
 
 
 def test_replay_mini_storm_zero_calls(
-    session_factory: sessionmaker[Session], rigs: list[Rig]
+    session_factory: sessionmaker[Session], rigs: list[Rig], tmp_path: Path
 ) -> None:
-    # Week 1 replays from the database cache only (the JSONL cache is Feature 9's task 19):
-    # first record 50 distinct reports live, then replay 50 resubmissions of the same content.
+    # Replays from the database cache only (an empty JSONL cache directory): first record
+    # 50 distinct reports live, then replay 50 resubmissions of the same content.
     recorder = make_harness(session_factory)
     hashes = [f"storm-{i}" for i in range(50)]
     for content_hash in hashes:
         recorder.process(recorder.add_report(content_hash=content_hash))
     assert len(recorder.model.calls) == 50
 
-    rig = Rig(session_factory, _settings(extraction_mode=ExtractionMode.REPLAY))
+    rig = Rig(
+        session_factory,
+        _settings(extraction_mode=ExtractionMode.REPLAY, replay_cache_dir=tmp_path),
+    )
     rigs.append(rig)
     replayed = [rig.submit(content_hash=content_hash) for content_hash in hashes]
 

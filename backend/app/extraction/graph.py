@@ -24,6 +24,7 @@ from app.domain.enums import ExtractionErrorCode, ExtractionPauseReason
 from app.domain.extraction_records import StoredExtraction, StoredReport
 from app.extraction.inputs import ReportInput
 from app.extraction.providers.base import ModelRequest
+from app.extraction.replay_cache import CacheLine
 from app.extraction.structured import ExtractionAttempt, ExtractionFailed
 
 LOAD_REPORT: Final = "load_report"
@@ -60,6 +61,7 @@ class ExtractionState(TypedDict, total=False):
     # Data passed between nodes.
     report: StoredReport
     cached: StoredExtraction
+    recorded: CacheLine  # a JSONL replay hit (replay mode only)
     report_input: ReportInput
     request: ModelRequest
     attempt_result: ExtractionAttempt
