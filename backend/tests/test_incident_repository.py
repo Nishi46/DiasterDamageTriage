@@ -109,6 +109,17 @@ def test_incident_without_location_or_type(session: Session) -> None:
     assert incident.damage_type is None
 
 
+def test_empty_incident_is_open_and_blank_until_recalculated(session: Session) -> None:
+    incident_id = IncidentRepository(session).insert_empty_incident()
+
+    incident = session.get(Incident, incident_id)
+    assert incident is not None
+    assert incident.status == "open"
+    assert (incident.damage_type, incident.centroid, incident.radius_m) == (None, None, None)
+    assert incident.report_count == 0
+    assert incident.priority is None
+
+
 def test_active_link_is_found_and_soft_deleted_one_is_not(session: Session) -> None:
     report = _report(session)
     other = _report(session)

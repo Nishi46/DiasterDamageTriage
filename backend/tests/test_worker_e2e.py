@@ -45,11 +45,12 @@ class Rig:
         session_factory: sessionmaker[Session],
         settings: Settings,
         model: FakeVisionModel | None = None,
+        embedder: FakeEmbedder | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.settings = settings
         self.model = model or FakeVisionModel(model_name=GEMINI)
-        self.embedder = FakeEmbedder()
+        self.embedder = embedder or FakeEmbedder()
         self.queue = PostgresQueue(session_factory, settings)
         self.worker: Worker = build_worker(
             settings,
@@ -135,7 +136,18 @@ def test_replay_mini_storm_zero_calls(
     assert [rig.job(report_id).status for report_id in replayed] == [JobStatus.DONE] * 50
     assert rig.model.calls == []
     assert rig.embedder.calls == []
-    assert rig.count(Incident) == 100
+    # The real merge engine merges each resubmission into its original's incident, so
+    # count links, not incidents: no report is lost and none is placed twice.
+    with session_factory() as session:
+        links = dict(
+            session.execute(
+                select(IncidentReport.report_id, func.count())
+                .where(IncidentReport.deleted_at.is_(None))
+                .group_by(IncidentReport.report_id)
+            ).all()
+        )
+    assert len(links) == 100
+    assert set(links.values()) == {1}
 
 
 def test_final_failure_marks_job_failed_with_unclassified_incident(
