@@ -426,3 +426,16 @@ See `_shared-contracts.md` → *Cross-spec resolutions*. Where this spec says ot
 The user accepted the defaults. See `_shared-contracts.md` → *User decisions*.
 
 - D6: undoing an undo, removing blocks and moving a report to another incident are all deferred to after v1.
+
+---
+
+## Built as planned (2026-12-25)
+
+`plans/incident-detail.md` departs from this spec in these ways, which win:
+- **R13 error codes:** an emptying split is `SPLIT_WOULD_EMPTY_INCIDENT`; undo with nothing left is `NOTHING_TO_UNDO`, and no empty undo event is written. `incidents.version` starts at 1.
+- **No version or reason columns are added:** they already existed. Migration 0008 only adds the `closed_reason` CHECK, backfilling `resolved`.
+- **Validation errors are 422,** per the contracts. Every 409 shows the conflict banner.
+- **The detail payload** adds the matched report's ID and sent time, the absorbed incident's ID, `updated_at`, the band and capped flag, the location source, the low-confidence flag, and a `failed` extraction status. It drops `transcript` and `report_number`.
+- **Photos** are streamed through `MediaStore.get` by an authenticated endpoint, and the public `/media` mount is removed.
+- **D14 cuts:** the 1 s highlight, the separate photo-load failure state, the 320 px toolbar wrap and mobile "Show all".
+- **The design's changes** (see `design/screens/incident-detail.md`): radio close reasons, undo links on report cards, distance from the incident centre, and toasts with links that stay until dismissed.
