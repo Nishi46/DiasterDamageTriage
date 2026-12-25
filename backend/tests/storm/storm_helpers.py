@@ -10,8 +10,12 @@ from tests.evals.cache_helpers import write_cache
 from tests.evals.helpers import BuiltDataset, build_dataset
 
 GIT = GitState(sha="abcdef0123456789abcdef0123456789abcdef01", dirty=False)
-# Only what a child needs to find the venv's python and its packages.
-PARENT_ENV_KEYS = frozenset({"PATH", "HOME", "VIRTUAL_ENV"})
+# Only what a child needs to find the venv's python and its packages, plus the proxy settings,
+# so CI's dead proxy (.github/workflows/ci.yml) also blocks model hosts in the children.
+PROXY_ENV_KEYS = frozenset(
+    {"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"}
+)
+PARENT_ENV_KEYS = frozenset({"PATH", "HOME", "VIRTUAL_ENV"}) | PROXY_ENV_KEYS
 
 
 def storm_dataset(root: Path) -> BuiltDataset:

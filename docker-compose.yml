@@ -1,6 +1,8 @@
 services:
   db:
     build: ./db
+    # A fixed name, so CI can load a cached build and start it with --no-build.
+    image: triage-db:local
     environment:
       # Local development only: these credentials never leave this machine.
       POSTGRES_USER: triage

@@ -1,0 +1,201 @@
+# CI for every push and for pull requests from forks. It needs no secrets and never calls a
+# model: replay mode, an empty GEMINI_API_KEY, pytest-socket and a dead proxy (evals job).
+# Every action is pinned to a full commit SHA, with its tag in a comment; Dependabot bumps them.
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    # A pull request from this repository already ran on its push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Any use of the `secrets` context (`secrets.X`, `secrets[...]`, `toJSON(secrets)`), outside
+      # full-line comments. This step's name and message avoid the plural, and the pattern can't match
+      # itself: a `b` comes right before the word.
+      - name: No secret references in the workflow
+        working-directory: .
+        run: |
+          if grep -nE '\bsecrets\b' .github/workflows/ci.yml | grep -vE '^[0-9]+:[[:space:]]*#'; then
+            echo "::error::CI must not read any repository secret: it runs with none."
+            exit 1
+          fi
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the database image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: db
+          tags: triage-db:local
+          load: true
+          push: false
+          cache-from: type=gha,scope=db
+          cache-to: type=gha,mode=max,scope=db
+
+      - name: Start the database
+        working-directory: .
+        run: docker compose up -d --no-build --wait db
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy app tests
+      # addopts already leaves out the eval and storm markers; the evals job runs them.
+      - run: uv run pytest
+
+  frontend:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      # tsc -b, then vite build: the type check and the production bundle.
+      - run: npm run build
+
+  # Runs beside backend, not after it: it builds nothing backend needs, and waiting would put
+  # both suites on the critical path of the 10-minute budget.
+  evals:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      EXTRACTION_MODE: replay
+      GEMINI_API_KEY: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the database image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: db
+          tags: triage-db:local
+          load: true
+          push: false
+          cache-from: type=gha,scope=db
+          cache-to: type=gha,mode=max,scope=db
+
+      - name: Start the database
+        working-directory: .
+        run: docker compose up -d --no-build --wait db
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      # Before the dead proxy below: installing packages needs the network.
+      - run: uv sync --frozen
+
+      # The dead proxy covers the storm's api and worker subprocesses, which pytest-socket
+      # can't reach: httpx and google-genai both honour HTTPS_PROXY. Loopback stays direct. On Linux
+      # runners env names are case-sensitive; the upper-case names are the ones these tools read.
+      - name: Model hosts are unreachable
+        env: &dead-proxy
+          HTTP_PROXY: http://127.0.0.1:9
+          HTTPS_PROXY: http://127.0.0.1:9
+          NO_PROXY: localhost,127.0.0.1,::1
+        run: |
+          if curl -sS --max-time 5 -o /dev/null https://generativelanguage.googleapis.com; then
+            echo "::error::generativelanguage.googleapis.com answered through the dead proxy."
+            exit 1
+          fi
+          echo "Model hosts are blocked, as intended."
+
+      - name: Find the recorded inputs
+        id: inputs
+        working-directory: .
+        run: |
+          shopt -s nullglob
+          caches=(evals/cache/extractions-*.jsonl)
+          if [ -f evals/dataset/reports.jsonl ] && [ ${#caches[@]} -gt 0 ]; then
+            echo "recorded=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "recorded=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -f evals/results/baseline.json ]; then
+            echo "baseline=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "baseline=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Once baseline.json is committed, a missing dataset or a cache that doesn't cover every
+      # report fails here, before the gate (which would otherwise skip without a dataset).
+      - name: The cache covers the dataset
+        if: steps.inputs.outputs.baseline == 'true'
+        env: *dead-proxy
+        run: uv run python -m app.evals validate --cache
+
+      - name: Eval baseline gate and storm tests
+        env: *dead-proxy
+        run: uv run pytest -m "eval or storm"
+
+      - name: Run storm replay
+        env: *dead-proxy
+        run: |
+          if [ "${{ steps.inputs.outputs.recorded }}" != "true" ]; then
+            echo "::notice::No recorded dataset yet: storm replay not measured"
+            exit 0
+          fi
+          uv run python -m app.storm run --reports 500 --duration 10m --speed 50 --resubmit-rate 0.05
+
+      - name: How to fix a stale cache
+        if: failure()
+        run: |
+          echo "::error::A REPLAY_CACHE_MISS means the prompt or dataset changed: run \`make evals-record\` locally and commit evals/cache/."
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: evals-results
+          path: |
+            evals/results/*.json
+            evals/runs/**/*.log
+          if-no-files-found: ignore
+          retention-days: 7
