@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bboxContains, bboxToMaxBounds, centerOf, type Bbox } from './geo'
+import { bboxContains, bboxToMaxBounds, centerOf, distanceM, type Bbox } from './geo'
 
 const PLEASANTON: Bbox = [-121.95, 37.61, -121.8, 37.71]
 
@@ -40,5 +40,19 @@ describe('centerOf', () => {
     const [lon, lat] = centerOf(PLEASANTON)
     expect(lon).toBeCloseTo(-121.875)
     expect(lat).toBeCloseTo(37.66)
+  })
+})
+
+describe('distanceM', () => {
+  it('measures two points 40 m apart along a meridian', () => {
+    // One degree of latitude is about 111,195 m on the mean-radius sphere.
+    const a = { lat: 37.66, lon: -121.87 }
+    const b = { lat: 37.66 + 40 / 111_195, lon: -121.87 }
+    expect(distanceM(a, b)).toBeGreaterThan(39.5)
+    expect(distanceM(a, b)).toBeLessThan(40.5)
+  })
+
+  it('is zero for the same point', () => {
+    expect(distanceM({ lat: 1, lon: 2 }, { lat: 1, lon: 2 })).toBe(0)
   })
 })

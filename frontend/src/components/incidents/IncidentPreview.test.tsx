@@ -1,16 +1,30 @@
+import { QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
+import * as incidentsApi from '../../api/incidents'
+import { ApiError } from '../../lib/api'
 import { formatClockTime } from '../../lib/incidentLabels'
+import { testQueryClient } from '../../test/dispatchHarness'
+import { makeDetail } from '../../test/incidentDetailFixtures'
 import { makeIncident, makeRanked, toMapPoint } from '../../test/incidentFixtures'
 import { IncidentPreview, type PreviewContent } from './IncidentPreview'
 
+function Providers({ children }: { children: ReactNode }) {
+  return (
+    <QueryClientProvider client={testQueryClient()}>
+      <MemoryRouter>{children}</MemoryRouter>
+    </QueryClientProvider>
+  )
+}
+
 function renderPreview(content: PreviewContent, onClose = vi.fn()) {
   const { unmount } = render(
-    <MemoryRouter>
+    <Providers>
       <IncidentPreview content={content} onClose={onClose} />
-    </MemoryRouter>,
+    </Providers>,
   )
   return { onClose, unmount, card: screen.getByRole('region', { name: 'Incident preview' }) }
 }
@@ -64,9 +78,9 @@ describe('IncidentPreview', () => {
     expect(card).toHaveTextContent(provenance)
 
     render(
-      <MemoryRouter>
+      <Providers>
         <IncidentPreview content={{ kind: 'item', item: makeRanked({ id: 'x' }) }} onClose={() => {}} />
-      </MemoryRouter>,
+      </Providers>,
     )
     const second = screen.getAllByRole('region', { name: 'Incident preview' })[1]
     expect(second).not.toHaveTextContent(provenance)
@@ -86,15 +100,13 @@ describe('IncidentPreview', () => {
     expect(within(card).getByText('Closed')).toBeInTheDocument()
   })
 
-  // /dispatch/incident arrives with Feature 7 (task 58); a link to it now would land on Not Found.
-  it('has no Open incident link until the incident page exists', () => {
+  it('links Open incident to the incident page, for a row and for a pin', () => {
     for (const content of [
-      { kind: 'item', item: makeRanked() },
-      { kind: 'point', point: toMapPoint(makeRanked({ id: 'p' })) },
+      { kind: 'item', item: makeRanked({ id: 'abc' }) },
+      { kind: 'point', point: toMapPoint(makeRanked({ id: 'abc' })) },
     ] as const) {
       const { card, unmount } = renderPreview(content)
-      expect(within(card).queryByRole('link', { name: 'Open incident' })).not.toBeInTheDocument()
-      expect(within(card).queryByRole('button', { name: 'Open incident' })).not.toBeInTheDocument()
+      expect(within(card).getByRole('link', { name: 'Open incident' })).toHaveAttribute('href', '/dispatch/incident?id=abc')
       unmount()
     }
   })
@@ -107,11 +119,37 @@ describe('IncidentPreview', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
-  it('shows the fallback when the incident is gone', () => {
-    const { card } = renderPreview({ kind: 'gone' })
+  it('says a vanished incident was merged, linking to the survivor', async () => {
+    vi.spyOn(incidentsApi, 'getIncident').mockResolvedValue(makeDetail({ id: 'survivor', redirectedFrom: 'gone-1' }))
+    const { card } = renderPreview({ kind: 'gone', id: 'gone-1' })
+
+    expect(await within(card).findByText('This incident was merged into another one.')).toBeInTheDocument()
+    expect(within(card).getByRole('link', { name: 'View the merged incident' })).toHaveAttribute(
+      'href',
+      '/dispatch/incident?id=survivor',
+    )
+    expect(incidentsApi.getIncident).toHaveBeenCalledWith('gone-1', expect.anything())
+  })
+
+  it('shows a vanished incident that was closed, with Open incident', async () => {
+    vi.spyOn(incidentsApi, 'getIncident').mockResolvedValue(
+      makeDetail({ id: 'gone-1', status: 'closed', closedReason: 'resolved' }),
+    )
+    const { card } = renderPreview({ kind: 'gone', id: 'gone-1' })
+
+    expect(await within(card).findByText('Closed')).toBeInTheDocument()
+    expect(within(card).getByText('Fallen tree')).toBeInTheDocument()
+    expect(within(card).getByRole('link', { name: 'Open incident' })).toHaveAttribute('href', '/dispatch/incident?id=gone-1')
+  })
+
+  it('keeps the fallback when the vanished incident is not found', async () => {
+    vi.spyOn(incidentsApi, 'getIncident').mockRejectedValue(new ApiError('Not found.', 404, { code: 'INCIDENT_NOT_FOUND' }))
+    const { card } = renderPreview({ kind: 'gone', id: 'gone-1' })
 
     expect(card).toHaveTextContent('This incident is no longer in this view.')
-    expect(within(card).queryByRole('link', { name: 'Open incident' })).not.toBeInTheDocument()
+    await vi.waitFor(() => expect(incidentsApi.getIncident).toHaveBeenCalled())
+    expect(card).toHaveTextContent('This incident is no longer in this view.')
+    expect(within(card).queryByRole('link')).not.toBeInTheDocument()
   })
 
   it('shows what the map knows for a pin whose row is not loaded yet', () => {

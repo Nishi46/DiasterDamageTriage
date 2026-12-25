@@ -122,6 +122,11 @@
   --rule-notice: 4px;
   --opacity-locked: 0.6;
 
+  /* Dispatcher detail pages */
+  --media-report: 240px;
+  --dialog-max: 520px;
+  --page-max: 1280px;
+
   /* Motion */
   --duration-fast: 120ms;
   --duration-base: 200ms;
@@ -129,6 +134,8 @@
   --duration-highlight: 1s;
   --duration-pulse: 1.5s;
   --ease-out: ease-out;
+  --motion-slide: 8px;
+  --motion-scale-from: 0.98;
 
   /* The focus ring: 3 px with a 2 px offset */
   --focus-ring-width: 3px;

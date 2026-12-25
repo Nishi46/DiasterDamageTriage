@@ -1,8 +1,5 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { LogOut } from 'lucide-react'
 import { useCallback, useRef, useState, type KeyboardEvent } from 'react'
-import { useNavigate } from 'react-router'
-import { logout } from '../../api/auth'
 import { ConnectionIndicator } from '../../components/dispatch/ConnectionIndicator'
 import { DispatchHeader } from '../../components/dispatch/DispatchHeader'
 import { PausedBanner } from '../../components/dispatch/PausedBanner'
@@ -16,7 +13,8 @@ import { Button } from '../../components/ui/Button'
 import { useHeldList } from '../../hooks/useHeldList'
 import { INCIDENT_FALLBACK_POLL_MS, useIncidentData } from '../../hooks/useIncidentData'
 import { useIncidentStream } from '../../hooks/useIncidentStream'
-import { forgetSession, useSession } from '../../hooks/useSession'
+import { useSession } from '../../hooks/useSession'
+import { useSignOut } from '../../hooks/useSignOut'
 import { useAppConfig } from '../../lib/config/AppConfigProvider'
 import { DEFAULT_FILTER, describeFilter } from '../../lib/incidentFilter'
 import styles from './DispatchPage.module.css'
@@ -33,8 +31,7 @@ export default function DispatchPage() {
   const config = useAppConfig()
   const townName = config.status === 'ready' ? config.config.townName : null
   const session = useSession()
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
+  const signOut = useSignOut()
 
   // Task 43 makes this changeable (and task 34 reads it from the URL).
   const filter = DEFAULT_FILTER
@@ -44,7 +41,7 @@ export default function DispatchPage() {
   })
 
   const [selection, setSelection] = useState<Selection | null>(null)
-  const [goneOrigin, setGoneOrigin] = useState<SelectionOrigin | null>(null)
+  const [gone, setGone] = useState<Selection | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
   const mapRef = useRef<HTMLElement>(null)
 
@@ -69,19 +66,19 @@ export default function DispatchPage() {
   // selection and say so on the card. Adjusting state while rendering avoids a frame with a stale selection.
   const dataSettled = list.status === 'ready' && map.status === 'ready'
   if (selection && dataSettled && !selectedItem && !selectedPoint) {
-    setGoneOrigin(selection.origin)
+    setGone(selection)
     setSelection(null)
   }
 
   const select = (id: string, origin: SelectionOrigin) => {
-    setGoneOrigin(null)
+    setGone(null)
     setSelection({ id, origin })
   }
 
   const closePreview = () => {
-    const origin = selection?.origin ?? goneOrigin
+    const origin = selection?.origin ?? gone?.origin
     setSelection(null)
-    setGoneOrigin(null)
+    setGone(null)
     if (origin === 'map') mapRef.current?.focus()
     else listRef.current?.focus()
   }
@@ -89,25 +86,13 @@ export default function DispatchPage() {
   let preview: PreviewContent | null = null
   if (selectedItem) preview = { kind: 'item', item: selectedItem }
   else if (selectedPoint) preview = { kind: 'point', point: selectedPoint }
-  else if (goneOrigin) preview = { kind: 'gone' }
+  else if (gone) preview = { kind: 'gone', id: gone.id }
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape' && preview) {
       event.preventDefault()
       closePreview()
     }
-  }
-
-  const signOut = async () => {
-    try {
-      await logout()
-    } catch (error) {
-      // Logging out never blocks leaving: the cookie expires on its own, and login replaces it.
-      console.warn('Sign-out request failed; leaving anyway', error)
-    }
-    forgetSession()
-    queryClient.clear()
-    navigate('/dispatch/login', { replace: true })
   }
 
   return (

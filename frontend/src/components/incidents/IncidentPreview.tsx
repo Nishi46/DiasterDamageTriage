@@ -1,17 +1,23 @@
+import { useQuery } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { Link } from 'react-router'
+import { getIncident } from '../../api/incidents'
+import { incidentDetailKey } from '../../hooks/useIncidentDetail'
+import { incidentPath } from '../../lib/evidence'
 import { formatClockTime, locationText } from '../../lib/incidentLabels'
 import type { IncidentListItem, IncidentMapPoint } from '../../types/incident'
 import { DamageTypeLabel, EmergencyFlag, PriorityBadge } from './IncidentBits'
+import { PriorityReasons } from './PriorityReasons'
 import styles from './IncidentPreview.module.css'
 
 // 'point': a pin whose row isn't in the loaded list pages, so only the map's fields are known.
-// 'gone': the selected incident left this view on a refresh (merged, closed or filtered out). Feature 7's
-// GET /incident upgrades this to the merged-away card (task 58).
+// 'gone': the selected incident left this view on a refresh (merged, closed or filtered out); GET /incident says
+// which (live-map task 58).
 export type PreviewContent =
   | { kind: 'item'; item: IncidentListItem }
   | { kind: 'point'; point: IncidentMapPoint }
-  | { kind: 'gone' }
+  | { kind: 'gone'; id: string }
 
 export interface IncidentPreviewProps {
   content: PreviewContent
@@ -22,47 +28,52 @@ function reportsText(count: number): string {
   return count === 1 ? '1 report' : `${count} reports`
 }
 
-function Reasons({ item }: { item: IncidentListItem }) {
-  if (item.priority === null) return <p className={styles.unranked}>Not ranked yet.</p>
-  const sum = item.priorityReasons.reduce((total, reason) => total + reason.points, 0)
+function OpenIncident({ id }: { id: string }) {
   return (
-    <table className={styles.reasons}>
-      <tbody>
-        {item.priorityReasons.map((reason) => (
-          <tr key={reason.code}>
-            <th scope="row" className={styles.reasonLabel}>
-              {reason.label}
-            </th>
-            <td className={styles.points}>{`+${reason.points}`}</td>
-          </tr>
-        ))}
-      </tbody>
-      <tfoot>
-        <tr className={styles.totalRow}>
-          <th scope="row" className={styles.reasonLabel}>
-            Priority
-          </th>
-          <td className={styles.points}>
-            {item.priorityCapped ? `${item.priority} (capped from ${sum})` : String(item.priority)}
-          </td>
-        </tr>
-      </tfoot>
-    </table>
+    <Link className={styles.open} to={incidentPath(id)}>
+      Open incident
+    </Link>
   )
 }
 
-// Floating card at the bottom left of the map (W1: at every width; the sheet and docked strip come later).
-// The design's "Open incident" primary arrives with the incident page in Feature 7 (task 58): a link to a route
-// that doesn't exist yet would land on Not Found.
-export function IncidentPreview({ content, onClose }: IncidentPreviewProps) {
+// GET /incident follows merged_into_id: a different ID back means it was merged. A 404 or an error keeps the
+// fallback line, which is still true.
+function Gone({ id }: { id: string }) {
+  const query = useQuery({ queryKey: incidentDetailKey(id), queryFn: ({ signal }) => getIncident(id, signal), retry: false })
+  const detail = query.data
+  if (detail && detail.id !== id) {
+    return (
+      <>
+        <p className={styles.gone}>This incident was merged into another one.</p>
+        <Link className={styles.open} to={incidentPath(detail.id)}>
+          View the merged incident
+        </Link>
+      </>
+    )
+  }
+  if (detail?.status === 'closed') {
+    return (
+      <>
+        <div className={styles.head}>
+          <PriorityBadge priority={detail.priority} band={detail.priorityBand} />
+          <div className={styles.headText}>
+            <span className={styles.closed}>Closed</span>
+            <DamageTypeLabel type={detail.damageType} className={styles.type} />
+          </div>
+        </div>
+        <OpenIncident id={detail.id} />
+      </>
+    )
+  }
+  return <p className={styles.gone}>This incident is no longer in this view.</p>
+}
 
+// Floating card at the bottom left of the map (W1: at every width; the sheet and docked strip come later).
+// Open incident is its only primary.
+export function IncidentPreview({ content, onClose }: IncidentPreviewProps) {
   let body: ReactNode
   if (content.kind === 'gone') {
-    body = (
-      <p className={styles.gone}>
-        This incident is no longer in this view.
-      </p>
-    )
+    body = <Gone id={content.id} />
   } else if (content.kind === 'point') {
     const { point } = content
     const meta = [point.radiusM === null ? null : `±${Math.round(point.radiusM)} m`, reportsText(point.reportCount)]
@@ -75,6 +86,7 @@ export function IncidentPreview({ content, onClose }: IncidentPreviewProps) {
           </div>
         </div>
         <p className={styles.meta}>{meta.filter(Boolean).join(' · ')}</p>
+        <OpenIncident id={point.id} />
       </>
     )
   } else {
@@ -101,8 +113,9 @@ export function IncidentPreview({ content, onClose }: IncidentPreviewProps) {
         )}
         {item.summary && <p className={styles.summary}>{item.summary}</p>}
         <h3 className={styles.reasonsTitle}>Why it ranks here</h3>
-        <Reasons item={item} />
+        <PriorityReasons priority={item.priority} reasons={item.priorityReasons} capped={item.priorityCapped} />
         <p className={styles.meta}>{meta.join(' · ')}</p>
+        <OpenIncident id={item.id} />
       </>
     )
   }

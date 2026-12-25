@@ -16,22 +16,36 @@ export interface IncidentStream {
   reconnect: () => void
 }
 
+export interface IncidentStreamOptions {
+  // Called with the IDs of each flushed batch, and with 'all' after a reconnect. The incident page uses it to
+  // refresh (or hold) its own query, which isn't under the list's key.
+  onChange?: (ids: ReadonlySet<string> | 'all') => void
+}
+
 // Wires GET /api/v1/stream to TanStack Query: changed incidents are collected and both incident queries refetched
 // at most once a second; after a reconnect both are refetched before "Live" shows again (missed events aren't
 // replayed). A signed-out stream re-checks the session, and RequireSession then sends the dispatcher to login.
-export function useIncidentStream(): IncidentStream {
+export function useIncidentStream({ onChange }: IncidentStreamOptions = {}): IncidentStream {
   const queryClient = useQueryClient()
   const [state, setState] = useState<StreamState>('connecting')
   const [syncing, setSyncing] = useState(false)
   const [queueStats, setQueueStats] = useState<QueueStats | null>(null)
   const connection = useRef<StreamConnection | null>(null)
+  // The latest callback, so a new function each render doesn't reopen the stream.
+  const onChangeRef = useRef(onChange)
+  useEffect(() => {
+    onChangeRef.current = onChange
+  }, [onChange])
 
   useEffect(() => {
     let active = true
     const refetchIncidents = () => queryClient.invalidateQueries({ queryKey: incidentKeys.all })
     const scheduler = createRefreshScheduler({
       intervalMs: REFRESH_DEBOUNCE_MS,
-      onFlush: () => void refetchIncidents(),
+      onFlush: (ids) => {
+        void refetchIncidents()
+        onChangeRef.current?.(ids)
+      },
     })
 
     connection.current = openStream({
@@ -45,6 +59,7 @@ export function useIncidentStream(): IncidentStream {
       },
       onReconnected: () => {
         setSyncing(true)
+        onChangeRef.current?.('all')
         // A failed refetch shows its own error in the list; the stream itself is live again either way.
         void refetchIncidents().finally(() => {
           if (active) setSyncing(false)

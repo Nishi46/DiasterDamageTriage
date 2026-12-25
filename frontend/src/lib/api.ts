@@ -121,7 +121,8 @@ export function getJson<T>(url: string, options: RequestOptions = {}): Promise<T
 export function postJson<T>(url: string, payload: unknown, options: RequestOptions = {}): Promise<T> {
   return request<T>(url, {
     method: 'POST',
-    headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...options.headers },
+    // Content-Type last: the backend rejects a dispatcher POST that isn't JSON (415, its CSRF guard).
+    headers: { Accept: 'application/json', ...options.headers, 'Content-Type': 'application/json' },
     body: JSON.stringify(keysToSnake(payload)),
     signal: options.signal,
   })

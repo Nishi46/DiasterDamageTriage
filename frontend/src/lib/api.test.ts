@@ -82,6 +82,17 @@ describe('postJson', () => {
     expect(JSON.parse(init.body as string)).toEqual({ damage_type: 'flood', expected_version: 1 })
     expect(new Headers(init.headers).get('Content-Type')).toBe('application/json')
   })
+
+  // The backend answers 415 to any dispatcher POST that isn't application/json (its CSRF guard).
+  it("keeps application/json even when a caller passes another Content-Type", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({}))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await postJson('/api/v1/incident/close', {}, { headers: { 'Content-Type': 'text/plain' } })
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(new Headers(init.headers).get('Content-Type')).toBe('application/json')
+  })
 })
 
 describe('request options', () => {

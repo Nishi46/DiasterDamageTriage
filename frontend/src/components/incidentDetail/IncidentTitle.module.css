@@ -1,0 +1,59 @@
+.row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas:
+    'badge text'
+    'action action';
+  align-items: start;
+  gap: var(--space-3) var(--space-4);
+}
+
+.row > :first-child {
+  grid-area: badge;
+}
+
+.text {
+  grid-area: text;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.heading {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: var(--text-2xl-weight);
+}
+
+.type {
+  gap: var(--space-2);
+}
+
+.line2 {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.action {
+  grid-area: action;
+}
+
+/* Below --bp-tablet the button sits under line 2 at full width. */
+.action > button {
+  width: 100%;
+}
+
+/* --bp-tablet */
+@media (min-width: 768px) {
+  .row {
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas: 'badge text action';
+  }
+
+  .action > button {
+    width: auto;
+  }
+}

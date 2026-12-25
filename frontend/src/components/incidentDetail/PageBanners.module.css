@@ -1,0 +1,5 @@
+/* Margins rather than a gap: the status region stays mounted (and visible to assistive tech) while empty, so it
+   must not take a gap slot of its own. */
+.banners [data-banner] {
+  margin-top: var(--space-4);
+}

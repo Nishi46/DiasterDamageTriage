@@ -1,0 +1,68 @@
+/* No animation, by design: it appears instantly. */
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-emergency);
+  color: var(--color-on-emergency);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.lead {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--text-lg-weight);
+}
+
+.provenance {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.icon {
+  flex: none;
+  width: var(--icon-md);
+  height: var(--icon-md);
+  margin-top: calc((var(--text-lg) * var(--line-height-body) - var(--icon-md)) / 2);
+}
+
+.call {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-lg);
+  padding-inline: var(--space-4);
+  border: var(--border-thick) solid var(--color-on-emergency);
+  border-radius: var(--radius-sm);
+  color: var(--color-on-emergency);
+  font-weight: var(--weight-bold);
+  text-decoration: none;
+}
+
+.call .icon {
+  margin-top: 0;
+}
+
+.call:focus-visible {
+  outline-color: var(--color-focus-on-dark);
+}
+
+/* --bp-tablet: the call button drops to the standard tap size on larger screens. */
+@media (min-width: 768px) {
+  .call {
+    min-height: var(--tap-min);
+  }
+}

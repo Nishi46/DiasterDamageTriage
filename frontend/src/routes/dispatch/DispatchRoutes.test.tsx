@@ -11,6 +11,7 @@ import { ApiError } from '../../lib/api'
 import { stubConfigFetch } from '../../test/dispatchHarness'
 import { FakeEventSource } from '../../test/fakeEventSource'
 import { createFakeMapView, fakeFactory } from '../../test/fakeMapView'
+import { makeDetail } from '../../test/incidentDetailFixtures'
 import { listPage, makeIncident, toMapPoint } from '../../test/incidentFixtures'
 import { createDispatchQueryClient } from './queryClient'
 
@@ -110,6 +111,23 @@ describe('DispatchRoutes', () => {
     const params = new URLSearchParams(router.state.location.search)
     expect(params.get('next')).toBe('/dispatch?type=flooding')
     expect(params.get('reason')).toBe('expired')
+  })
+
+  it('serves /dispatch/incident inside RequireSession', async () => {
+    vi.spyOn(authApi, 'me').mockResolvedValue({ displayName: 'Sam', expiresAt: '2026-12-23T06:00:00Z' })
+    vi.spyOn(incidentsApi, 'getIncident').mockResolvedValue(makeDetail({ id: 'x' }))
+    await renderApp('/dispatch/incident?id=x')
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Fallen tree' })).toBeInTheDocument()
+    expect(incidentsApi.getIncident).toHaveBeenCalledWith('x', expect.anything())
+  })
+
+  it('sends /dispatch/incident without a session to login, and back afterwards', async () => {
+    vi.spyOn(authApi, 'me').mockRejectedValue(UNAUTHENTICATED)
+    const router = await renderApp('/dispatch/incident?id=x')
+
+    expect(await screen.findByRole('heading', { name: 'Dispatcher sign-in' })).toBeInTheDocument()
+    expect(new URLSearchParams(router.state.location.search).get('next')).toBe('/dispatch/incident?id=x')
   })
 
   it('/report does not load MapLibre', async () => {

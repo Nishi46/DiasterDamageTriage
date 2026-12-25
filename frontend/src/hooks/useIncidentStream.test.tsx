@@ -16,8 +16,8 @@ import { REFRESH_DEBOUNCE_MS, useIncidentStream } from './useIncidentStream'
 
 const A = makeIncident({ id: 'a' })
 
-function Probe() {
-  const stream = useIncidentStream()
+function Probe({ onChange }: { onChange?: (ids: ReadonlySet<string> | 'all') => void }) {
+  const stream = useIncidentStream({ onChange })
   const { list } = useIncidentData(DEFAULT_FILTER, {
     pollMs: stream.state === 'offline' ? INCIDENT_FALLBACK_POLL_MS : false,
   })
@@ -36,12 +36,12 @@ function Probe() {
 const flush = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms))
 const state = () => screen.getByTestId('state').textContent
 
-async function renderProbe() {
+async function renderProbe(onChange?: (ids: ReadonlySet<string> | 'all') => void) {
   const client = testQueryClient()
   client.setQueryData(sessionKey, { displayName: 'Sam', expiresAt: '2026-12-23T06:00:00Z' })
   const result = render(
     <QueryClientProvider client={client}>
-      <Probe />
+      <Probe onChange={onChange} />
     </QueryClientProvider>,
   )
   await flush()
@@ -213,5 +213,51 @@ describe('useIncidentStream', () => {
     await flush()
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: sessionKey })
+  })
+
+  it('hands the flushed IDs to onChange once per debounce', async () => {
+    const onChange = vi.fn()
+    await renderProbe(onChange)
+    act(() => FakeEventSource.latest().emitOpen())
+
+    for (const id of ['a', 'b', 'a']) {
+      act(() => FakeEventSource.latest().emit('incident.updated', { incident_id: id }))
+      await flush(150)
+    }
+    expect(onChange).not.toHaveBeenCalled()
+    await flush(REFRESH_DEBOUNCE_MS)
+
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenCalledWith(new Set(['a', 'b']))
+  })
+
+  it("calls onChange with 'all' after a reconnect, since missed events aren't replayed", async () => {
+    const onChange = vi.fn()
+    await renderProbe(onChange)
+    const source = FakeEventSource.latest()
+    act(() => source.emitOpen())
+    act(() => source.emitError())
+    act(() => source.emitOpen())
+    await flush()
+
+    expect(onChange).toHaveBeenCalledWith('all')
+  })
+
+  it('uses the latest onChange without reopening the stream', async () => {
+    const first = vi.fn()
+    const second = vi.fn()
+    const { rerender, client } = await renderProbe(first)
+    rerender(
+      <QueryClientProvider client={client}>
+        <Probe onChange={second} />
+      </QueryClientProvider>,
+    )
+    expect(FakeEventSource.instances).toHaveLength(1)
+
+    act(() => FakeEventSource.latest().emit('incident.updated', { incident_id: 'a' }))
+    await flush(REFRESH_DEBOUNCE_MS)
+
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledWith(new Set(['a']))
   })
 })

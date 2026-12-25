@@ -1,0 +1,87 @@
+/* Bottom left, above the page; the selection toolbar sits higher on mobile, so toasts stack above it. */
+.region {
+  position: fixed;
+  bottom: var(--space-4);
+  left: var(--space-4);
+  z-index: 90;
+  max-width: calc(100% - 2 * var(--space-4));
+  pointer-events: none;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: var(--card-width);
+  max-width: 100%;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-text);
+  color: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  pointer-events: auto;
+  animation: slide-in var(--duration-base) var(--ease-out);
+}
+
+.message {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  color: var(--color-surface);
+  white-space: nowrap;
+}
+
+.link:focus-visible,
+.dismiss:focus-visible {
+  outline-color: var(--color-focus-on-dark);
+}
+
+.dismiss {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap-min);
+  height: var(--tap-min);
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-surface);
+  cursor: pointer;
+}
+
+.dismissIcon {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-slide));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}

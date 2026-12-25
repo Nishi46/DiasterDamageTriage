@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { vi } from 'vitest'
 import { AppConfigProvider } from '../lib/config/AppConfigProvider'
 
@@ -33,16 +33,28 @@ export function LocationProbe() {
   return <div data-testid="location">{location.pathname + location.search}</div>
 }
 
+// The browser's Back button, for tests that check a navigation replaced its history entry.
+export function BackProbe() {
+  const navigate = useNavigate()
+  return (
+    <button type="button" data-testid="back" onClick={() => void navigate(-1)}>
+      History back
+    </button>
+  )
+}
+
+// `before`: history entries ahead of `path`, so going back has somewhere to land.
 export function renderWithDispatchProviders(
   routes: ReactNode,
-  { path, client = testQueryClient() }: { path: string; client?: QueryClient },
+  { path, client = testQueryClient(), before = [] }: { path: string; client?: QueryClient; before?: string[] },
 ) {
   const result = render(
     <QueryClientProvider client={client}>
       <AppConfigProvider>
-        <MemoryRouter initialEntries={[path]}>
+        <MemoryRouter initialEntries={[...before, path]} initialIndex={before.length}>
           <Routes>{routes}</Routes>
           <LocationProbe />
+          {before.length > 0 && <BackProbe />}
         </MemoryRouter>
       </AppConfigProvider>
     </QueryClientProvider>,

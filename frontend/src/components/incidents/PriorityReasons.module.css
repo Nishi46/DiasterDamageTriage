@@ -1,0 +1,32 @@
+.unranked {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.reasons {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.reasonLabel {
+  padding: var(--space-1) 0;
+  font-weight: var(--weight-regular);
+  text-align: left;
+}
+
+.points {
+  padding: var(--space-1) 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.informational {
+  color: var(--color-text-secondary);
+}
+
+.totalRow > * {
+  border-top: var(--border-thin) solid var(--color-border);
+  font-weight: var(--weight-semibold);
+}
