@@ -148,7 +148,9 @@ def test_closed_incident_is_not_a_candidate(session: Session) -> None:
     manager, _ = make_manager()
     first_id = _first(session, manager)
     session.execute(
-        update(Incident).where(Incident.id == first_id).values(status=IncidentStatus.CLOSED)
+        update(Incident)
+        .where(Incident.id == first_id)
+        .values(status=IncidentStatus.CLOSED, closed_reason="resolved")
     )
 
     placed = place_report(session, manager, embedding=BASE, received_at=T0)
@@ -170,7 +172,7 @@ class ClosesAfterSearch(MergeRepository):
             self._session.execute(
                 update(Incident)
                 .where(Incident.id == match.incident_id)
-                .values(status=IncidentStatus.CLOSED)
+                .values(status=IncidentStatus.CLOSED, closed_reason="resolved")
             )
         return found
 

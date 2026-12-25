@@ -21,6 +21,14 @@ EVENT_NOT_UNDOABLE = "EVENT_NOT_UNDOABLE"
 ALREADY_UNDONE = "ALREADY_UNDONE"
 NOTHING_TO_UNDO = "NOTHING_TO_UNDO"
 
+# Incident detail, close and reopen, and report photos (Feature 7).
+# Closing a closed or merged incident, or reopening an open or merged one (409).
+INVALID_STATUS_TRANSITION = "INVALID_STATUS_TRANSITION"
+# No report, a deleted report, no photo, or the file is gone (404).
+PHOTO_NOT_FOUND = "PHOTO_NOT_FOUND"
+# A merge chain that loops or runs past its step limit (500, logged).
+MERGE_CHAIN_INVALID = "MERGE_CHAIN_INVALID"
+
 _BYTES_PER_MB = 1024 * 1024
 
 

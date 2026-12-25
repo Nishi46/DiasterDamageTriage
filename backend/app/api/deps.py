@@ -13,14 +13,24 @@ from app.config import MediaStoreKind, Settings, get_settings
 from app.db.extensions import REQUIRED_EXTENSIONS
 from app.db.session import get_session, get_session_factory
 from app.domain.auth import DispatcherSession
+from app.domain.error_codes import UNSUPPORTED_MEDIA_TYPE
 from app.domain.incidents import DefaultPriorityScale, PriorityScale
 from app.domain.location import LocationRules
 from app.managers.auth_manager import DISPATCHER_LOGIN_BUCKET, AuthManager
 from app.managers.config_manager import ConfigManager
 from app.managers.health_manager import HealthManager, QueueStats
+from app.managers.incident_action_manager import IncidentActionManager
+from app.managers.incident_detail_manager import (
+    IncidentDetailManager,
+    NoWorkOrders,
+    WorkOrderSummaryReader,
+)
 from app.managers.incident_query_manager import IncidentQueryManager
 from app.managers.intake_manager import INTAKE_BUCKET, IntakeManager
+from app.managers.merge_manager import SpatialMergeManager
+from app.managers.priority_manager import DefaultPriorityManager
 from app.managers.queue_status_manager import QueueStatusManager, RepositoryPauseReader
+from app.managers.report_photo_manager import ReportPhotoManager
 from app.media.local import LocalMediaStore
 from app.media.photo import PhotoLimits, PhotoProcessor
 from app.media.store import MediaStore
@@ -28,6 +38,7 @@ from app.priority.rules import PriorityRules
 from app.queue.base import Queue
 from app.queue.postgres import PostgresQueue
 from app.rate_limit import RateLimiter
+from app.repositories.incident_detail_repository import IncidentDetailRepository
 from app.repositories.incident_event_repository import IncidentEventFeed
 from app.repositories.incident_read_repository import IncidentReadRepository
 from app.repositories.system_repository import SystemRepository
@@ -134,6 +145,31 @@ def require_dispatcher(
 DispatcherDep = Annotated[DispatcherSession, Depends(require_dispatcher)]
 
 
+JSON_MEDIA_TYPE = "application/json"
+JSON_REQUIRED_MESSAGE = "Send this request as JSON."
+
+
+def require_json_body(request: Request) -> None:
+    """Put on every POST a dispatcher session can make (not the multipart report form).
+
+    A cross-site page can POST with no CORS preflight only with no Content-Type or a
+    text, form or multipart one, and FastAPI parses a body with no Content-Type as JSON.
+    Without this check such a request reaches the route carrying the dispatcher's cookie;
+    `SameSite=Lax` alone doesn't cover sibling subdomains. tests/test_incident_api_csrf.py
+    walks every POST route.
+    """
+    media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if media_type != JSON_MEDIA_TYPE:
+        raise ApiError(
+            code=UNSUPPORTED_MEDIA_TYPE,
+            message=JSON_REQUIRED_MESSAGE,
+            status=HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+        )
+
+
+JsonBodyDep = Depends(require_json_body)
+
+
 # --- Incident read model (Feature 4) ---
 
 
@@ -228,3 +264,44 @@ def get_intake_manager(
 
 def get_config_manager(settings: Annotated[Settings, Depends(get_settings)]) -> ConfigManager:
     return ConfigManager(settings)
+
+
+# --- Incident detail, actions and photos (Feature 7) ---
+
+
+def get_work_order_reader(session: SessionDep) -> WorkOrderSummaryReader:
+    # Feature 8 returns its work order repository here.
+    return NoWorkOrders()
+
+
+def get_incident_detail_manager(
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+    priority_scale: Annotated[PriorityScale, Depends(get_priority_scale)],
+    work_orders: Annotated[WorkOrderSummaryReader, Depends(get_work_order_reader)],
+) -> IncidentDetailManager:
+    return IncidentDetailManager(
+        repository=IncidentDetailRepository(session),
+        work_orders=work_orders,
+        priority_scale=priority_scale,
+        min_confidence=settings.extraction_min_confidence,
+    )
+
+
+def get_incident_action_manager(
+    request: Request,
+    session: SessionDep,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> IncidentActionManager:
+    # The rules `create_app` loaded, as the worker and `recompute` use them.
+    rules: PriorityRules = request.app.state.priority_rules
+    priority = DefaultPriorityManager(rules, settings.extraction_min_confidence)
+    return IncidentActionManager(
+        session=session, merge=SpatialMergeManager(settings, priority), priority=priority
+    )
+
+
+def get_report_photo_manager(
+    session: SessionDep, media: Annotated[MediaStore, Depends(get_media_store)]
+) -> ReportPhotoManager:
+    return ReportPhotoManager(session=session, media=media)

@@ -6,7 +6,8 @@ from app.media.store import MediaNotFound, validate_key
 
 
 class LocalMediaStore:
-    """Files under a directory, served by the API's `/media` mount in development."""
+    """Files under a directory. Nothing serves the directory publicly: photos are read with
+    `get` and served only by `GET /api/v1/report/photo`, behind dispatcher login."""
 
     def __init__(self, *, root: Path, public_base_url: str) -> None:
         self._root = root

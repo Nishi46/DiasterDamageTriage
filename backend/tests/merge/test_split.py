@@ -201,10 +201,11 @@ def test_only_open_incidents_split(session: Session, status: IncidentStatus, cod
     a, b, _ = _three(session, manager)
     other = place_report(session, manager, damage_type="flooding")
     merged_into = other.incident_id if status is IncidentStatus.MERGED else None
+    closed_reason = "resolved" if status is IncidentStatus.CLOSED else None
     session.execute(
         update(Incident)
         .where(Incident.id == a.incident_id)
-        .values(status=status, merged_into_id=merged_into)
+        .values(status=status, merged_into_id=merged_into, closed_reason=closed_reason)
     )
 
     _fails(

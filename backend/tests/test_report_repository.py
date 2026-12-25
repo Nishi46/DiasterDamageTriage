@@ -102,3 +102,26 @@ def test_a_soft_deleted_row_is_not_found(session: Session) -> None:
     session.execute(update(Report).values(deleted_at=datetime.now(UTC)))
     session.commit()
     assert repo.by_client_submission_id(report.client_submission_id) is None
+
+
+# photo_key (Feature 7's photo endpoint)
+
+
+def test_photo_key_found(session: Session) -> None:
+    repo = ReportRepository(session)
+    receipt = repo.insert(new_report(photo_key="reports/x/photo.jpg"))
+
+    assert repo.photo_key(receipt.report_id) == "reports/x/photo.jpg"
+
+
+def test_photo_key_none_without_a_photo_a_report_or_when_deleted(session: Session) -> None:
+    repo = ReportRepository(session)
+    text_only = repo.insert(new_report())
+    deleted = repo.insert(new_report(photo_key="reports/y/photo.jpg"))
+    session.execute(
+        update(Report).where(Report.id == deleted.report_id).values(deleted_at=func.now())
+    )
+
+    assert repo.photo_key(text_only.report_id) is None
+    assert repo.photo_key(deleted.report_id) is None
+    assert repo.photo_key(uuid.uuid4()) is None

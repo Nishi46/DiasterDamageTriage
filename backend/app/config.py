@@ -127,6 +127,8 @@ class Settings(BaseSettings):
     media_store: MediaStoreKind = MediaStoreKind.LOCAL
     media_local_dir: Path = Path("./media")
     media_public_base_url: str = Field(default="/media", min_length=1)
+    # How long a dispatcher's browser may keep a photo from GET /report/photo (Feature 7).
+    report_photo_cache_max_age_s: PositiveInt = 3600
     supabase_url: str | None = None
     supabase_service_key: SecretStr | None = None
     supabase_bucket: str | None = None

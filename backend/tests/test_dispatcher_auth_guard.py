@@ -34,6 +34,13 @@ KNOWN_GUARDED = frozenset(
         ("POST", f"{API_PREFIX}/incidents/list"),
         ("POST", f"{API_PREFIX}/incidents/map"),
         ("GET", f"{API_PREFIX}/stream"),
+        # Feature 7: the incident page and report photos.
+        ("GET", f"{API_PREFIX}/incident"),
+        ("POST", f"{API_PREFIX}/incident/split"),
+        ("POST", f"{API_PREFIX}/incident/undo-merge"),
+        ("POST", f"{API_PREFIX}/incident/close"),
+        ("POST", f"{API_PREFIX}/incident/reopen"),
+        ("GET", f"{API_PREFIX}/report/photo"),
     }
 )
 

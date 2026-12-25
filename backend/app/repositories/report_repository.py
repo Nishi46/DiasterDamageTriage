@@ -67,6 +67,13 @@ class ReportRepository:
         ).one_or_none()
         return None if row is None else _receipt(row)
 
+    def photo_key(self, report_id: uuid.UUID) -> str | None:
+        """None for a missing, soft-deleted or photo-less report."""
+        key: str | None = self._session.execute(
+            select(Report.photo_key).where(Report.id == report_id, Report.deleted_at.is_(None))
+        ).scalar_one_or_none()
+        return key
+
     def status_facts(self, client_submission_id: str) -> StatusFacts | None:
         """Report ID, its extraction job's status and its newest succeeded extraction."""
         report = (

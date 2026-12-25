@@ -18,12 +18,14 @@ from sqlalchemy.orm import Session
 
 from app.domain.enums import (
     Actor,
+    ClosedReason,
     EventKind,
     ExtractionStatus,
     IncidentStatus,
     LocationSource,
 )
 from app.domain.geo import LonLat
+from app.domain.incident_detail import IncidentSummary
 from app.domain.placement import EffectiveLocation
 from app.merge.cached import MemberExtraction, pick_damage_type
 from app.models.incidents import Incident, IncidentEvent, IncidentReport, MergeBlock
@@ -237,6 +239,37 @@ class IncidentRepository:
             .values(status=IncidentStatus.OPEN.value, merged_into_id=None)
             .execution_options(synchronize_session=False)
         )
+
+    def set_status(
+        self, incident_id: uuid.UUID, status: IncidentStatus, closed_reason: ClosedReason | None
+    ) -> None:
+        """Close (with a reason) or reopen (reason cleared). Migration 0008 rejects a closed
+        incident without a reason and any other with one. The caller holds the row lock."""
+        self._session.execute(
+            update(Incident)
+            .where(Incident.id == incident_id)
+            .values(
+                status=status.value,
+                closed_reason=None if closed_reason is None else closed_reason.value,
+            )
+            .execution_options(synchronize_session=False)
+        )
+
+    def summaries(self, incident_ids: Collection[uuid.UUID]) -> list[IncidentSummary]:
+        """In ascending ID order; missing and soft-deleted IDs are left out."""
+        if not incident_ids:
+            return []
+        rows = self._session.execute(
+            select(Incident.id, Incident.version, Incident.report_count, Incident.priority)
+            .where(Incident.id.in_(incident_ids), Incident.deleted_at.is_(None))
+            .order_by(Incident.id)
+        ).all()
+        return [
+            IncidentSummary(
+                id=row.id, version=row.version, report_count=row.report_count, priority=row.priority
+            )
+            for row in rows
+        ]
 
     # Membership. A link is only ever inserted or soft-deleted with the event that removed it.
 

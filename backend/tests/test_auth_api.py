@@ -143,7 +143,7 @@ def test_login_disabled_without_a_password(make_client: Callable[..., TestClient
 def test_logout_clears_the_cookie_and_me_is_401(client: TestClient) -> None:
     client.post(LOGIN, json={"password": PASSWORD, "display_name": "Sam"})
 
-    response = client.post(LOGOUT)
+    response = client.post(LOGOUT, json={})
 
     assert response.status_code == HTTPStatus.NO_CONTENT
     cookie = response.headers["set-cookie"].lower()
@@ -154,7 +154,7 @@ def test_logout_clears_the_cookie_and_me_is_401(client: TestClient) -> None:
 
 
 def test_logout_works_without_a_session(client: TestClient) -> None:
-    assert client.post(LOGOUT).status_code == HTTPStatus.NO_CONTENT
+    assert client.post(LOGOUT, json={}).status_code == HTTPStatus.NO_CONTENT
 
 
 def test_me_without_a_cookie_is_401(client: TestClient) -> None:

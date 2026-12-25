@@ -2,10 +2,11 @@
 and error codes.
 
 The column enums (SourceType, LocationSource, DamageType, Severity, ExtractionStatus,
-IncidentStatus, EventKind, Actor, JobStatus) are each mirrored by a CHECK constraint in the
-migrations: changing one means writing a migration for the other. The rest (ExtractionMode,
-EmbeddingProvider, WaterDepth, ExtractionPauseReason, ExtractionErrorCode) live in settings,
-JSON or text columns with no CHECK, so they change in code alone.
+IncidentStatus, ClosedReason, EventKind, Actor, JobStatus) are each mirrored by a CHECK
+constraint in the migrations: changing one means writing a migration for the other. The
+rest (ExtractionMode, EmbeddingProvider, WaterDepth, ExtractionPauseReason,
+ExtractionErrorCode) live in settings, JSON or text columns with no CHECK, so they change in
+code alone.
 """
 
 from enum import StrEnum
@@ -47,6 +48,15 @@ class IncidentStatus(StrEnum):
     OPEN = "open"
     MERGED = "merged"
     CLOSED = "closed"
+
+
+class ClosedReason(StrEnum):
+    """`incidents.closed_reason`, set exactly when the incident is closed (migration 0008)."""
+
+    RESOLVED = "resolved"
+    DUPLICATE = "duplicate"
+    NOT_ACTIONABLE = "not_actionable"
+    INVALID = "invalid"
 
 
 class EventKind(StrEnum):

@@ -201,3 +201,36 @@ def test_link_removal_needs_both_deleted_at_and_event(
 
     with pytest.raises(IntegrityError, match="ck_incident_reports_removed_together"):
         _insert(session, link)
+
+
+# Migration 0008: `closed_reason` is set exactly when the incident is closed, and is one of
+# the four reasons.
+
+
+def test_closed_incident_without_a_reason_is_rejected(session: Session) -> None:
+    with pytest.raises(IntegrityError, match="ck_incidents_closed_reason"):
+        _insert(session, make_incident(status=IncidentStatus.CLOSED, closed_reason=None))
+
+
+def test_open_incident_with_a_reason_is_rejected(session: Session) -> None:
+    with pytest.raises(IntegrityError, match="ck_incidents_closed_reason"):
+        _insert(session, make_incident(status=IncidentStatus.OPEN, closed_reason="resolved"))
+
+
+def test_unknown_closed_reason_is_rejected(session: Session) -> None:
+    with pytest.raises(IntegrityError, match="ck_incidents_closed_reason_value"):
+        _insert(session, make_incident(status=IncidentStatus.CLOSED, closed_reason="bored"))
+
+
+@pytest.mark.parametrize("reason", ["resolved", "duplicate", "not_actionable", "invalid"])
+def test_each_closed_reason_is_accepted(session: Session, reason: str) -> None:
+    _insert(session, make_incident(status=IncidentStatus.CLOSED, closed_reason=reason))
+
+
+def test_merged_incident_without_a_reason_is_accepted(session: Session) -> None:
+    _insert(
+        session,
+        make_incident(
+            status=IncidentStatus.MERGED, merged_into_id=uuid.uuid4(), closed_reason=None
+        ),
+    )

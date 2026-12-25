@@ -262,7 +262,7 @@ def test_closed_while_waiting_for_row_lock(
         dispatcher.execute(
             update(Incident)
             .where(Incident.id == first.incident_id)
-            .values(status=IncidentStatus.CLOSED)
+            .values(status=IncidentStatus.CLOSED, closed_reason="resolved")
         )
         dispatcher.commit()
     placing.join(timeout=JOIN_TIMEOUT_S)

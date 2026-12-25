@@ -336,7 +336,7 @@ def test_closed_incident(session: Session) -> None:
     session.execute(
         update(Incident)
         .where(Incident.id == first.incident_id)
-        .values(status=IncidentStatus.CLOSED)
+        .values(status=IncidentStatus.CLOSED, closed_reason="resolved")
     )
 
     _fails(

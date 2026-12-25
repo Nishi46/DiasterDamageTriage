@@ -141,7 +141,7 @@ def test_round_trip_upgrade_downgrade_upgrade(scratch_database_url: str) -> None
     assert after_upgrade["views"] == {"report_effective_locations"}
     assert after_upgrade["extensions"] == set(REQUIRED_EXTENSIONS)
     assert after_upgrade["functions"] == {"update_updated_at"}
-    assert after_upgrade["versions"] == {"0007"}
+    assert after_upgrade["versions"] == {"0008"}
 
     command.downgrade(config, "base")
     assert _schema_snapshot(scratch_database_url) == {
@@ -154,3 +154,45 @@ def test_round_trip_upgrade_downgrade_upgrade(scratch_database_url: str) -> None
 
     command.upgrade(config, "head")
     assert _schema_snapshot(scratch_database_url) == after_upgrade
+
+
+def _closed_reason_checks(database_url: str) -> set[str]:
+    engine = make_engine(database_url)
+    try:
+        return set(
+            _scalars(
+                engine,
+                "SELECT conname FROM pg_constraint "
+                "WHERE conrelid = 'incidents'::regclass AND conname LIKE 'ck_incidents_closed%'",
+            )
+        )
+    finally:
+        engine.dispose()
+
+
+def test_0008_backfills_and_clears_closed_reason_and_downgrade_drops_the_checks(
+    scratch_database_url: str,
+) -> None:
+    config = alembic_config(scratch_database_url)
+    command.upgrade(config, "0007")
+    engine = make_engine(scratch_database_url)
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("INSERT INTO incidents (status) VALUES ('closed')"))
+            conn.execute(
+                text("INSERT INTO incidents (status, closed_reason) VALUES ('open', 'duplicate')")
+            )
+        command.upgrade(config, "0008")
+        with engine.connect() as conn:
+            rows = conn.execute(text("SELECT status, closed_reason FROM incidents")).all()
+            reasons: dict[str, str | None] = {status: reason for status, reason in rows}
+    finally:
+        engine.dispose()
+
+    assert reasons == {"closed": "resolved", "open": None}
+    assert _closed_reason_checks(scratch_database_url) == {
+        "ck_incidents_closed_reason",
+        "ck_incidents_closed_reason_value",
+    }
+    command.downgrade(config, "0007")
+    assert _closed_reason_checks(scratch_database_url) == set()

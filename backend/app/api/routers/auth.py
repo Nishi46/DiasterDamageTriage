@@ -3,7 +3,7 @@ from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 
-from app.api.deps import SESSION_COOKIE_NAME, DispatcherDep, get_auth_manager
+from app.api.deps import SESSION_COOKIE_NAME, DispatcherDep, JsonBodyDep, get_auth_manager
 from app.api.errors import VALIDATION_ERROR_CODE, VALIDATION_ERROR_MESSAGE, ApiError, ErrorDetail
 from app.api.schemas.auth import LoginRequest, SessionResponse
 from app.config import Settings, get_settings
@@ -46,7 +46,7 @@ def _rejection_error(rejected: LoginRejected) -> ApiError:
             )
 
 
-@router.post("/login", response_model=SessionResponse)
+@router.post("/login", response_model=SessionResponse, dependencies=[JsonBodyDep])
 def login(
     body: LoginRequest,
     request: Request,
@@ -72,7 +72,7 @@ def login(
     return SessionResponse.from_session(result.session)
 
 
-@router.post("/logout", status_code=HTTPStatus.NO_CONTENT)
+@router.post("/logout", status_code=HTTPStatus.NO_CONTENT, dependencies=[JsonBodyDep])
 def logout(settings: Annotated[Settings, Depends(get_settings)]) -> Response:
     # Works without a session: signing out should never fail.
     response = Response(status_code=HTTPStatus.NO_CONTENT)

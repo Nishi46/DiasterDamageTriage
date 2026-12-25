@@ -52,6 +52,15 @@ class Incident(Base):
             "('fallen_tree', 'flooding', 'road_damage', 'downed_line')",
             name="ck_incidents_damage_type",
         ),
+        CheckConstraint(
+            "(status = 'closed') = (closed_reason IS NOT NULL)",
+            name="ck_incidents_closed_reason",
+        ),
+        CheckConstraint(
+            "closed_reason IS NULL OR closed_reason IN "
+            "('resolved', 'duplicate', 'not_actionable', 'invalid')",
+            name="ck_incidents_closed_reason_value",
+        ),
         Index(
             "idx_incidents_centroid_open",
             "centroid",

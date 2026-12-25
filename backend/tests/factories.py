@@ -58,6 +58,9 @@ def make_extraction(report_id: uuid.UUID, **overrides: Any) -> ReportExtraction:
 
 def make_incident(**overrides: Any) -> Incident:
     fields: dict[str, Any] = {"status": IncidentStatus.OPEN}
+    if overrides.get("status") == IncidentStatus.CLOSED:
+        # Migration 0008: a closed incident always has a reason.
+        fields["closed_reason"] = "resolved"
     fields.update(overrides)
     return Incident(**fields)
 
