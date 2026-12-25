@@ -31,11 +31,11 @@ After a storm, duplicate and vague damage reports hide what a public works crew 
 | 4 | Live map and incident list | building | [spec](../specs/live-map.md) | [plan](../plans/live-map.md) | #3 |
 | 5 | Merge engine | done | [spec](../specs/merge-engine.md) | [plan](../plans/merge-engine.md) | #3 |
 | 6 | Priority rules | done | [spec](../specs/priority-rules.md) | [plan](../plans/priority-rules.md) | #5 |
-| 7 | Incident detail with undo and split | spec | [spec](../specs/incident-detail.md) | — | #4, #6 |
-| 8 | Work order approval | spec | [spec](../specs/work-order.md) | — | #7 |
+| 7 | Incident detail with undo and split | planned | [spec](../specs/incident-detail.md) | [plan](../plans/incident-detail.md) | #4, #6 |
+| 8 | Work order approval | planned | [spec](../specs/work-order.md) | [plan](../plans/work-order.md) | #7 |
 | 9 | Evals and storm simulator | planned | [spec](../specs/evals-and-storm-simulator.md) | [plan](../plans/evals-and-storm-simulator.md) | #3, #5, #6 |
 | 10 | Kafka adapter (optional) | cut (D12) | [spec](../specs/kafka-adapter.md) | — | #1, #9 |
-| 11 | Ship: CI, hosting, README, demo | spec | [spec](../specs/ship.md) | — | #8, #9 |
+| 11 | Ship: CI, hosting, README, demo | planned (hosting deferred, D14) | [spec](../specs/ship.md) | [plan](../plans/ship.md) | #8, #9 |
 | 12 | Voice notes (should have) | cut (D12) | [spec](../specs/voice-notes.md) | — | #2, #3 |
 | 13 | Landmark location (should have) | cut (D12) | [spec](../specs/landmark-location.md) | — | #3 |
 
@@ -106,3 +106,5 @@ Turns text like "near the school on Maple" into a point and an uncertainty radiu
 - Decided (2026-12-22): Features 2–4 are built as a thin end-to-end slice first. [plans/week-1-slice.md](../plans/week-1-slice.md) sets which plan tasks are built in week 1, week 2, later or only if time is left.
 - Decided (2026-12-23): week 2 is merging and ranking first. [plans/week-2.md](../plans/week-2.md) has the order; the rest of Features 2–4, Feature 7 and the live stream move to week 3.
 - Decided (2026-12-24): week 3 is measurement first. [plans/week-3.md](../plans/week-3.md) has the order; Features 7 and 8 move to week 4, and Features 10, 12 and 13 are cut (D12).
+- Decided (2026-12-24): week 4 is Features 7, 8 and 11 (D13, [plans/week-4.md](../plans/week-4.md)). The rest of Features 2–4 is cut, so they are marked done at their current scope once week 4 merges.
+- Decided (2026-12-24): the hosted demo is cut from week 4 (D14). Feature 11 builds CI, the README and the demo script now; hosting stays planned for later.

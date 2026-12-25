@@ -125,6 +125,9 @@ Small, square-ish corners keep it feeling civic rather than playful.
 | `--border-thick` | 2 px | Invalid-input border |
 | `--rule-notice` | 4 px | The left rule on the emergency notice |
 | `--opacity-locked` | 0.6 | Form controls while sending; the stale list shown under an error |
+| `--media-report` | 240 px | Report photo width on dispatcher pages from `--bp-tablet` (4:3) |
+| `--dialog-max` | 520 px | Dialog maximum width; dialogs are full screen below `--bp-tablet` |
+| `--page-max` | 1280 px | Maximum content width of the dispatcher detail pages (incident, work order), left-aligned |
 
 The minimum supported width is 320 px. Layouts are checked at 320, 375, 768 and 1440 px.
 
@@ -137,5 +140,6 @@ The minimum supported width is 320 px. Layouts are checked at 320, 375, 768 and 
 ## Motion
 
 - `--duration-fast: 120ms` and `--duration-base: 200ms`, with `ease-out`.
+- `--motion-slide: 8px` (toasts, banners, toolbars and list items slide in this far) and `--motion-scale-from: 0.98` (dialogs scale up from this).
 - `--duration-pan: 300ms` (map pan to a selected incident), `--duration-highlight: 1s` (updated-row fade), `--duration-pulse: 1.5s` (skeleton loop).
 - Everything becomes instant under `prefers-reduced-motion: reduce`.
