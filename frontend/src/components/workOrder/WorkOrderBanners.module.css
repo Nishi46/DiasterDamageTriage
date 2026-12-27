@@ -1,0 +1,46 @@
+.banner {
+  animation: banner-in var(--duration-base) var(--ease-out);
+}
+
+.actionColumn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.reason {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+/* A link that looks like a secondary button (it navigates, so it stays a link). */
+.linkButton {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
+  padding: 0 var(--space-4);
+  border: var(--border-thin) solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+.linkButton:hover {
+  background: var(--color-surface-sunken);
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--motion-slide)));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banner {
+    animation: none;
+  }
+}

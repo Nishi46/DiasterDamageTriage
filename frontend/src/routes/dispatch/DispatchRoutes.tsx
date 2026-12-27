@@ -8,9 +8,10 @@ import IncidentPage from './IncidentPage'
 import LoginPage from './LoginPage'
 import { createDispatchQueryClient } from './queryClient'
 import { RequireSession } from './RequireSession'
+import WorkOrderPage from './WorkOrderPage'
 
 // Everything under /dispatch/*. The router lazy-loads this module, so residents on /report never download it;
-// MapLibre loads later still, only when the map mounts. Feature 8 adds `work-order`.
+// MapLibre loads later still, only when the map mounts.
 export default function DispatchRoutes() {
   const [queryClient] = useState(createDispatchQueryClient)
   return (
@@ -31,6 +32,14 @@ export default function DispatchRoutes() {
             element={
               <RequireSession>
                 <IncidentPage />
+              </RequireSession>
+            }
+          />
+          <Route
+            path="work-order"
+            element={
+              <RequireSession>
+                <WorkOrderPage />
               </RequireSession>
             }
           />

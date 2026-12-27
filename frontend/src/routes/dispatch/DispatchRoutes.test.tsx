@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as authApi from '../../api/auth'
 import * as incidentsApi from '../../api/incidents'
+import * as workOrderApi from '../../api/workOrder'
 import { MapViewFactoryProvider } from '../../components/map/MapViewFactoryContext'
 import { INCIDENT_FALLBACK_POLL_MS } from '../../hooks/useIncidentData'
 import { sessionKey } from '../../hooks/useSession'
@@ -13,6 +14,7 @@ import { FakeEventSource } from '../../test/fakeEventSource'
 import { createFakeMapView, fakeFactory } from '../../test/fakeMapView'
 import { makeDetail } from '../../test/incidentDetailFixtures'
 import { listPage, makeIncident, toMapPoint } from '../../test/incidentFixtures'
+import { makeView } from '../../test/workOrderFixtures'
 import { createDispatchQueryClient } from './queryClient'
 
 // If anything on these paths imports MapLibre, this throws and the route fails to render.
@@ -128,6 +130,25 @@ describe('DispatchRoutes', () => {
 
     expect(await screen.findByRole('heading', { name: 'Dispatcher sign-in' })).toBeInTheDocument()
     expect(new URLSearchParams(router.state.location.search).get('next')).toBe('/dispatch/incident?id=x')
+  })
+
+  it('serves /dispatch/work-order inside RequireSession', async () => {
+    vi.spyOn(authApi, 'me').mockResolvedValue({ displayName: 'Sam', expiresAt: '2026-12-23T06:00:00Z' })
+    vi.spyOn(workOrderApi, 'getWorkOrder').mockResolvedValue(makeView({ id: 'w9' }))
+    await renderApp('/dispatch/work-order?id=w9')
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Fallen tree — Main St near the school (3 reports)' }),
+    ).toBeInTheDocument()
+    expect(workOrderApi.getWorkOrder).toHaveBeenCalledWith('w9', expect.anything())
+  })
+
+  it('sends /dispatch/work-order without a session to login', async () => {
+    vi.spyOn(authApi, 'me').mockRejectedValue(UNAUTHENTICATED)
+    const router = await renderApp('/dispatch/work-order?id=w9')
+
+    expect(await screen.findByRole('heading', { name: 'Dispatcher sign-in' })).toBeInTheDocument()
+    expect(new URLSearchParams(router.state.location.search).get('next')).toBe('/dispatch/work-order?id=w9')
   })
 
   it('/report does not load MapLibre', async () => {

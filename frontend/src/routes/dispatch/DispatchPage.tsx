@@ -1,5 +1,6 @@
 import { LogOut } from 'lucide-react'
-import { useCallback, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useSearchParams } from 'react-router'
 import { ConnectionIndicator } from '../../components/dispatch/ConnectionIndicator'
 import { DispatchHeader } from '../../components/dispatch/DispatchHeader'
 import { PausedBanner } from '../../components/dispatch/PausedBanner'
@@ -69,6 +70,37 @@ export default function DispatchPage() {
     setGone(selection)
     setSelection(null)
   }
+
+  // `?incident=<id>` (the work order page's "Open in map"): once the data has loaded, select it as if picked from the
+  // list, so the map pans to it; if it isn't in this view (filtered out, closed, merged) open the fallback card, which
+  // asks GET /incident what happened to it. Handled once while rendering, then the parameter is removed with a
+  // replace, so Back skips it and a later refresh doesn't select it again.
+  const [params, setParams] = useSearchParams()
+  const linked = params.get('incident')
+  const [handledLink, setHandledLink] = useState<string | null>(null)
+  if (linked === null && handledLink !== null) setHandledLink(null)
+  if (linked !== null && handledLink !== linked && dataSettled) {
+    setHandledLink(linked)
+    const known = list.items.some((item) => item.id === linked) || map.points.some((point) => point.id === linked)
+    if (known) {
+      setGone(null)
+      setSelection({ id: linked, origin: 'list' })
+    } else {
+      setSelection(null)
+      setGone({ id: linked, origin: 'map' })
+    }
+  }
+  useEffect(() => {
+    if (linked === null || handledLink !== linked) return
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current)
+        next.delete('incident')
+        return next
+      },
+      { replace: true },
+    )
+  }, [linked, handledLink, setParams])
 
   const select = (id: string, origin: SelectionOrigin) => {
     setGone(null)

@@ -19,6 +19,11 @@ export function incidentPath(id: string): string {
   return `/dispatch/incident?id=${encodeURIComponent(id)}`
 }
 
+// The work order page's URL (Feature 8).
+export function workOrderPath(id: string): string {
+  return `/dispatch/work-order?id=${encodeURIComponent(id)}`
+}
+
 export const CLOSED_REASON_WORD: Record<ClosedReason, string> = {
   resolved: 'resolved',
   duplicate: 'duplicate',

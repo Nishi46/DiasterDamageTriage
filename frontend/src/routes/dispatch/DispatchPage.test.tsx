@@ -12,6 +12,7 @@ import { formatClockTime } from '../../lib/incidentLabels'
 import { FakeEventSource } from '../../test/fakeEventSource'
 import { createFakeMapView, fakeFactory, type FakeMapView } from '../../test/fakeMapView'
 import { listPage, makeIncident, makeRanked, toMapPoint } from '../../test/incidentFixtures'
+import { makeDetail } from '../../test/incidentDetailFixtures'
 import { Route, renderWithDispatchProviders, stubConfigFetch, testQueryClient } from '../../test/dispatchHarness'
 import type { IncidentListItem } from '../../types/incident'
 import DispatchPage from './DispatchPage'
@@ -27,7 +28,10 @@ function serve(items: IncidentListItem[]) {
   })
 }
 
-async function renderPage(view: FakeMapView = createFakeMapView({ bounds: [-121.9, 37.64, -121.85, 37.68], zoom: 15 })) {
+async function renderPage(
+  view: FakeMapView = createFakeMapView({ bounds: [-121.9, 37.64, -121.85, 37.68], zoom: 15 }),
+  { path = '/dispatch', before = [] }: { path?: string; before?: string[] } = {},
+) {
   const client = testQueryClient()
   client.setQueryData(sessionKey, { displayName: 'Sam', expiresAt: '2026-12-23T06:00:00Z' })
   const result = renderWithDispatchProviders(
@@ -41,8 +45,9 @@ async function renderPage(view: FakeMapView = createFakeMapView({ bounds: [-121.
         }
       />
       <Route path="/dispatch/login" element={<p>Login page</p>} />
+      <Route path="/dispatch/work-order" element={<p>Work order page</p>} />
     </>,
-    { path: '/dispatch', client },
+    { path, client, before },
   )
   await screen.findByRole('listbox', { name: 'Incidents' })
   await waitFor(() => expect(view.setIncidents).toHaveBeenCalledWith(expect.arrayContaining([expect.anything()])))
@@ -324,5 +329,60 @@ describe('DispatchPage with the live stream', () => {
 
     expect(screen.getAllByRole('option')).toHaveLength(3)
     expect(option('Line down on Stanley Blvd.')).toHaveTextContent('Updated: new')
+  })
+})
+
+describe('DispatchPage ?incident= (the work order page\'s "Open in map")', () => {
+  it('selects a linked incident that is in view, without panning, and opens its card', async () => {
+    serve([A, B])
+    const { view } = await renderPage(undefined, { path: '/dispatch?incident=a' })
+
+    await waitFor(() => expect(view.select).toHaveBeenLastCalledWith('a'))
+    expect(option('Oak on Main St.')).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('region', { name: 'Incident preview' })).toHaveTextContent('Oak on Main St.')
+    expect(view.easeTo).not.toHaveBeenCalled()
+  })
+
+  it('pans to a linked incident outside the viewport', async () => {
+    serve([A, B])
+    const { view } = await renderPage(undefined, { path: '/dispatch?incident=b' })
+
+    await waitFor(() => expect(view.easeTo).toHaveBeenCalledWith([B.centroid?.lon, B.centroid?.lat]))
+    expect(view.select).toHaveBeenLastCalledWith('b')
+  })
+
+  it('clears the parameter with replace, so Back skips it and a refresh does not re-select', async () => {
+    serve([A, B])
+    const user = userEvent.setup()
+    await renderPage(undefined, { path: '/dispatch?incident=a', before: ['/dispatch/work-order?id=w1'] })
+
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/dispatch$/))
+    expect(screen.getByRole('region', { name: 'Incident preview' })).toBeInTheDocument()
+    await user.click(screen.getByTestId('back'))
+    expect(await screen.findByText('Work order page')).toBeInTheDocument()
+  })
+
+  it('opens the fallback card for a linked incident that is not in the list or on the map', async () => {
+    serve([A, B])
+    vi.spyOn(incidentsApi, 'getIncident').mockResolvedValue(
+      makeDetail({ id: 'z', status: 'closed', closedReason: 'resolved' }),
+    )
+    const { view } = await renderPage(undefined, { path: '/dispatch?incident=z' })
+
+    const card = await screen.findByRole('region', { name: 'Incident preview' })
+    await waitFor(() => expect(card).toHaveTextContent('Closed'))
+    expect(within(card).getByRole('link', { name: 'Open incident' })).toHaveAttribute(
+      'href',
+      '/dispatch/incident?id=z',
+    )
+    expect(incidentsApi.getIncident).toHaveBeenCalledWith('z', expect.anything())
+    expect(view.select).not.toHaveBeenCalledWith('z')
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/dispatch$/))
+  })
+
+  it('does nothing without the parameter', async () => {
+    serve([A, B])
+    await renderPage()
+    expect(screen.queryByRole('region', { name: 'Incident preview' })).not.toBeInTheDocument()
   })
 })

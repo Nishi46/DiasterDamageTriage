@@ -1,0 +1,59 @@
+/* Sticky at the bottom of the form column (design: Decision bar). */
+.bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--border-thin) solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.reason {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.reject {
+  margin-left: auto;
+}
+
+/* 375 px: fixed to the bottom of the screen; Save and Approve share a row, Reject… is its own full-width row. */
+@media (max-width: 767px) {
+  .bar {
+    position: fixed;
+    right: 0;
+    left: 0;
+  }
+
+  .buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .save,
+  .approve {
+    min-height: var(--control-lg);
+  }
+
+  .reject {
+    grid-column: 1 / -1;
+    margin-left: 0;
+    min-height: var(--control-lg);
+  }
+
+  /* While an input has focus the bar sits at the end of the form, away from the on-screen keyboard. */
+  .static {
+    position: static;
+  }
+}
