@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.domain.enums import EventKind
 from app.models.incidents import IncidentEvent
 from app.repositories.incident_event_repository import (
     IncidentEventFeed,
@@ -13,6 +14,7 @@ from app.repositories.incident_event_repository import (
     after_statement,
 )
 from tests.factories import make_event, make_incident
+from tests.work_order_helpers import ACTOR, make_work_order_manager, seed_open, work_order_events
 
 T0 = datetime(2026, 12, 22, 14, 0, tzinfo=UTC)
 
@@ -94,11 +96,14 @@ def test_the_read_uses_the_cursor_index(session: Session) -> None:
 
 
 def test_db_now_is_the_database_clock(session: Session) -> None:
+    # now() is the transaction's start time, which the session fixture may have
+    # opened a while before this line on a loaded machine: allow it to lag, never lead.
     before = datetime.now(UTC)
     now = IncidentEventRepository(session).db_now()
+    after = datetime.now(UTC)
 
     assert now.tzinfo is not None
-    assert abs(now - before) < timedelta(seconds=5)
+    assert before - timedelta(seconds=60) < now <= after + timedelta(seconds=1)
 
 
 def test_feed_opens_its_own_session_per_read(session_factory: sessionmaker[Session]) -> None:
@@ -110,3 +115,34 @@ def test_feed_opens_its_own_session_per_read(session_factory: sessionmaker[Sessi
 
     assert [row.id for row in feed.after(T0, lookback_s=1, limit=5, exclude=())] == [event.id]
     assert feed.now().tzinfo is not None
+
+
+def test_feed_yields_work_order_draft_approve_and_reject_events(
+    session_factory: sessionmaker[Session],
+) -> None:
+    """The live stream sees Feature 8's events, so another dispatcher's page updates."""
+    feed = IncidentEventFeed(session_factory)
+    cursor = feed.now()
+    with session_factory() as session:
+        approved_id = seed_open(session)
+        rejected_id = seed_open(session)
+        manager = make_work_order_manager(session)
+        approved = manager.draft(approved_id, actor_name=ACTOR).view.record
+        manager.approve(approved.id, version=0, actor_name=ACTOR)
+        rejected = manager.draft(rejected_id, actor_name=ACTOR).view.record
+        manager.reject(rejected.id, version=0, reason="Duplicate", actor_name=ACTOR)
+        expected = {
+            (e.incident_id, e.kind, e.id)
+            for incident_id in (approved_id, rejected_id)
+            for e in work_order_events(session, incident_id)
+        }
+
+    seen = {row.id for row in feed.after(cursor, lookback_s=1, limit=100, exclude=())}
+
+    assert {(i, k) for i, k, _ in expected} == {
+        (approved_id, EventKind.WORK_ORDER_DRAFTED.value),
+        (approved_id, EventKind.WORK_ORDER_APPROVED.value),
+        (rejected_id, EventKind.WORK_ORDER_DRAFTED.value),
+        (rejected_id, EventKind.WORK_ORDER_REJECTED.value),
+    }
+    assert {event_id for _, _, event_id in expected} <= seen

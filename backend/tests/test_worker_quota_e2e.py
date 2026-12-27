@@ -45,7 +45,9 @@ def test_spent_budget_defers_the_job_to_midnight_and_refunds_the_attempt(
     session_factory: sessionmaker[Session], rigs: list[Rig]
 ) -> None:
     _spend_the_daily_budget(session_factory)
-    rig = Rig(session_factory, _settings(gemini_daily_request_budget=DAILY))
+    rig = Rig(
+        session_factory, _settings(gemini_daily_request_budget=DAILY, work_order_llm_reserve=0)
+    )
     rigs.append(rig)
     report_id = rig.submit()
 

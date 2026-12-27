@@ -59,6 +59,8 @@ def _base(tmp_path: Path, **overrides: Any) -> Settings:
         "replay_cache_dir": tmp_path / "cache",
         "evals_dir": tmp_path / "evals",
         "intake_passcode": None,
+        # Some tests shrink the daily budget below the work order reserve (Feature 8).
+        "work_order_llm_reserve": 0,
     }
     fields.update(overrides)
     return Settings(_env_file=None, **fields)

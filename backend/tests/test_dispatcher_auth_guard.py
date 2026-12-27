@@ -41,6 +41,13 @@ KNOWN_GUARDED = frozenset(
         ("POST", f"{API_PREFIX}/incident/close"),
         ("POST", f"{API_PREFIX}/incident/reopen"),
         ("GET", f"{API_PREFIX}/report/photo"),
+        # Feature 8: work orders.
+        ("GET", f"{API_PREFIX}/work-order"),
+        ("POST", f"{API_PREFIX}/work-order/draft"),
+        ("POST", f"{API_PREFIX}/work-order/update"),
+        ("POST", f"{API_PREFIX}/work-order/refresh"),
+        ("POST", f"{API_PREFIX}/work-order/approve"),
+        ("POST", f"{API_PREFIX}/work-order/reject"),
     }
 )
 

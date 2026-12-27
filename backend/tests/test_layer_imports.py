@@ -79,3 +79,23 @@ def test_pure_eval_modules_do_not_import_the_database(path: Path) -> None:
         if any(m == p or m.startswith(f"{p}.") for p in EVAL_FORBIDDEN)
     }
     assert offending == set()
+
+
+# Feature 8: everything in app/work_orders/ is pure (rules, builders, staleness, the
+# description writer); the manager reads rows and owns the transactions.
+PURE_WORK_ORDER_MODULES = sorted((APP_DIR / "work_orders").glob("*.py"))
+
+
+@pytest.mark.parametrize("path", PURE_WORK_ORDER_MODULES, ids=lambda p: p.name)
+def test_work_order_modules_do_not_import_the_database(path: Path) -> None:
+    offending = {
+        m
+        for m in _imported_modules(path)
+        if any(m == p or m.startswith(f"{p}.") for p in (*EVAL_FORBIDDEN, "app.config"))
+    }
+    assert offending == set()
+
+
+def test_there_are_pure_work_order_modules() -> None:
+    names = {p.name for p in PURE_WORK_ORDER_MODULES}
+    assert {"build.py", "stale.py", "rules.py", "description.py"} <= names

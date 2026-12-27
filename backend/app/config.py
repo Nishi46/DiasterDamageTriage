@@ -22,6 +22,8 @@ from app.domain.geo import BBox, LonLat
 # The packaged rules file (Feature 6), resolved from this file so the working directory
 # doesn't matter. Settings only point at it; each composition root loads and checks it.
 DEFAULT_PRIORITY_RULES_PATH = Path(__file__).resolve().parent / "priority" / "rules.yaml"
+# The packaged work order crew rules (Feature 8), loaded and checked by `create_app`.
+DEFAULT_WORK_ORDER_RULES_PATH = Path(__file__).resolve().parent / "work_orders" / "rules.yaml"
 # A floor, not a setting: the token skips the rate limit and sets received times.
 SIMULATOR_TOKEN_MIN_LENGTH = 32
 
@@ -95,6 +97,15 @@ class Settings(BaseSettings):
     priority_rules_path: Path = DEFAULT_PRIORITY_RULES_PATH
     priority_recompute_chunk_size: PositiveInt = 200
     priority_recompute_max_chunks: PositiveInt = 500
+
+    # Work orders (Feature 8). A draft calls Gemini only when this is on, a key is set,
+    # extraction isn't paused and the shared budget, minus the reserve kept for reports,
+    # allows it; otherwise it uses the template at once. CI and evals set it false.
+    work_order_use_llm: bool = True
+    work_order_llm_timeout_s: PositiveFloat = 8
+    work_order_llm_reserve: int = Field(default=20, ge=0)
+    work_order_prompt_version: str = Field(default="wo-v1", min_length=1)
+    work_order_rules_path: Path = DEFAULT_WORK_ORDER_RULES_PATH
 
     # Merge engine (Feature 5; Feature 9 tunes them). Confidence uses the D9 setting above.
     merge_max_distance_m: PositiveFloat = 150
@@ -227,6 +238,16 @@ class Settings(BaseSettings):
     def _replay_model_defaults_to_gemini_model(self) -> Self:
         if not self.replay_model.strip():
             self.replay_model = self.gemini_model
+        return self
+
+    @model_validator(mode="after")
+    def _work_order_reserve_below_daily_budget(self) -> Self:
+        if self.work_order_llm_reserve >= self.gemini_daily_request_budget:
+            raise ValueError(
+                f"work_order_llm_reserve ({self.work_order_llm_reserve}) must be below "
+                f"gemini_daily_request_budget ({self.gemini_daily_request_budget}), or work "
+                "orders could never call Gemini"
+            )
         return self
 
     @model_validator(mode="after")

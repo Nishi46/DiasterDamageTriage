@@ -23,6 +23,7 @@ from app.managers.priority_manager import DefaultPriorityManager
 from app.managers.report_photo_manager import ReportPhotoManager
 from app.media.local import LocalMediaStore
 from app.priority.rules import load_rules
+from app.repositories.work_order_repository import RepositoryWorkOrderSummaryReader
 
 
 def _request(settings: Settings) -> tuple[Request, Any]:
@@ -31,8 +32,8 @@ def _request(settings: Settings) -> tuple[Request, Any]:
     return cast(Request, SimpleNamespace(app=app)), rules
 
 
-def test_the_work_order_reader_is_empty_until_feature_8(session: Session) -> None:
-    assert isinstance(get_work_order_reader(session), NoWorkOrders)
+def test_the_work_order_reader_is_the_feature_8_repository(session: Session) -> None:
+    assert isinstance(get_work_order_reader(session), RepositoryWorkOrderSummaryReader)
 
 
 def test_detail_manager_from_settings(session: Session) -> None:

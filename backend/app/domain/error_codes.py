@@ -29,6 +29,15 @@ PHOTO_NOT_FOUND = "PHOTO_NOT_FOUND"
 # A merge chain that loops or runs past its step limit (500, logged).
 MERGE_CHAIN_INVALID = "MERGE_CHAIN_INVALID"
 
+# Work orders (Feature 8).
+WORK_ORDER_NOT_FOUND = "WORK_ORDER_NOT_FOUND"
+# Update, refresh, approve or reject on an order that is already approved or rejected (409).
+WORK_ORDER_NOT_DRAFT = "WORK_ORDER_NOT_DRAFT"
+# Approving a draft whose incident changed, merged or closed since drafting (409).
+WORK_ORDER_STALE = "WORK_ORDER_STALE"
+# Drafting while an approved order matches the incident's current version (409).
+WORK_ORDER_ALREADY_APPROVED = "WORK_ORDER_ALREADY_APPROVED"
+
 _BYTES_PER_MB = 1024 * 1024
 
 

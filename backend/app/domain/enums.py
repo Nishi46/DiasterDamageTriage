@@ -2,7 +2,8 @@
 and error codes.
 
 The column enums (SourceType, LocationSource, DamageType, Severity, ExtractionStatus,
-IncidentStatus, ClosedReason, EventKind, Actor, JobStatus) are each mirrored by a CHECK
+IncidentStatus, ClosedReason, EventKind, Actor, JobStatus, WorkOrderStatus, DescriptionSource,
+LlmCallOutcome) are each mirrored by a CHECK
 constraint in the migrations: changing one means writing a migration for the other. The
 rest (ExtractionMode, EmbeddingProvider, WaterDepth, ExtractionPauseReason,
 ExtractionErrorCode) live in settings, JSON or text columns with no CHECK, so they change in
@@ -80,6 +81,29 @@ class JobStatus(StrEnum):
     PROCESSING = "processing"
     DONE = "done"
     FAILED = "failed"
+
+
+class WorkOrderStatus(StrEnum):
+    """`work_orders.status` (migration 0009, Feature 8)."""
+
+    DRAFT = "draft"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
+class DescriptionSource(StrEnum):
+    """Who wrote `work_orders.description`: Gemini, or the fixed template."""
+
+    LLM = "llm"
+    TEMPLATE = "template"
+
+
+class LlmCallOutcome(StrEnum):
+    """`work_order_llm_calls.outcome`: how one Gemini call for a description ended."""
+
+    SUCCEEDED = "succeeded"
+    MODEL_ERROR = "model_error"
+    INVALID_OUTPUT = "invalid_output"
 
 
 class ExtractionMode(StrEnum):

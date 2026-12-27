@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.extraction.budget import RATE_WINDOW
 from app.repositories.gemini_usage_repository import GeminiUsageRepository
-from tests.factories import make_extraction, make_report
+from tests.factories import make_extraction, make_report, make_work_order_llm_call
 
 
 def _db_now(session: Session) -> datetime:
@@ -66,3 +66,51 @@ def test_day_boundary_is_utc_whatever_the_session_time_zone(session: Session) ->
     usage = GeminiUsageRepository(session).usage(RATE_WINDOW)
 
     assert usage.next_utc_midnight == _midnight_before(now) + timedelta(days=1)
+
+
+def _add_work_order_call(
+    session: Session, *, calls: int, at: datetime, **overrides: object
+) -> None:
+    session.add(make_work_order_llm_call(gemini_calls=calls, created_at=at, **overrides))
+    session.flush()
+
+
+def test_work_order_calls_count_against_the_same_budget(session: Session) -> None:
+    """Feature 8: drafts share the Gemini budget with extraction."""
+    now = _db_now(session)
+    _add(session, calls=1, at=now - timedelta(minutes=5))
+    _add(session, calls=1, at=now - timedelta(minutes=3))
+    _add_work_order_call(session, calls=1, at=now - timedelta(minutes=4))
+    session.commit()
+
+    usage = GeminiUsageRepository(session).usage(RATE_WINDOW)
+
+    if _midnight_before(now) <= now - timedelta(minutes=5):
+        assert usage.calls_today == 3
+    assert usage.calls_last_minute == 0
+
+
+def test_the_oldest_recent_call_is_found_across_both_tables(session: Session) -> None:
+    now = _db_now(session)
+    oldest = now - timedelta(seconds=50)
+    _add(session, calls=1, at=now - timedelta(seconds=20))
+    _add_work_order_call(session, calls=1, at=oldest)
+    session.commit()
+
+    usage = GeminiUsageRepository(session).usage(RATE_WINDOW)
+
+    assert usage.calls_last_minute == 2
+    assert usage.oldest_call_in_last_minute == oldest
+
+
+def test_zero_call_and_soft_deleted_work_order_rows_are_not_counted(session: Session) -> None:
+    now = _db_now(session)
+    _add_work_order_call(session, calls=0, at=now - timedelta(seconds=10))
+    _add_work_order_call(session, calls=1, at=now - timedelta(seconds=10), deleted_at=now)
+    session.commit()
+
+    usage = GeminiUsageRepository(session).usage(RATE_WINDOW)
+
+    assert usage.calls_today == 0
+    assert usage.calls_last_minute == 0
+    assert usage.oldest_call_in_last_minute is None

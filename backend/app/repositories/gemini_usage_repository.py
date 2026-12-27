@@ -1,18 +1,20 @@
 """Gemini calls already spent, for the budget guard.
 
 Sums `report_extractions.gemini_calls` (a repair counts twice; cache copies and replayed
-rows count zero), so the count holds across worker processes and restarts. Every time is
-the database's clock. Calls still in flight aren't committed yet, so the guard can
-overshoot by about the number of concurrent jobs; the defaults leave room for that.
+rows count zero) and `work_order_llm_calls.gemini_calls` (Feature 8's description calls,
+which share the same free-tier budget), so the count holds across processes and restarts.
+Every time is the database's clock. Calls still in flight aren't committed yet, so the
+guard can overshoot by about the number of concurrent calls; the defaults leave room.
 """
 
 from datetime import UTC, timedelta
 
-from sqlalchemy import DateTime, Interval, func, literal, select, type_coerce
+from sqlalchemy import DateTime, Interval, func, literal, select, type_coerce, union_all
 from sqlalchemy.orm import Session
 
 from app.extraction.budget import GeminiUsage
 from app.models.reports import ReportExtraction
+from app.models.work_orders import WorkOrderLlmCall
 
 _TIMESTAMPTZ = DateTime(timezone=True)
 
@@ -29,17 +31,33 @@ class GeminiUsageRepository:
             func.timezone("UTC", func.date_trunc("day", func.timezone("UTC", now))), _TIMESTAMPTZ
         )
         window_start = now - literal(window, Interval())
-        created_at = ReportExtraction.created_at
-        calls = ReportExtraction.gemini_calls
+        since = func.least(today_start, window_start)
+        calls = union_all(
+            select(
+                ReportExtraction.created_at.label("created_at"),
+                ReportExtraction.gemini_calls.label("calls"),
+            ).where(ReportExtraction.gemini_calls > 0, ReportExtraction.created_at >= since),
+            select(
+                WorkOrderLlmCall.created_at.label("created_at"),
+                WorkOrderLlmCall.gemini_calls.label("calls"),
+            ).where(
+                WorkOrderLlmCall.gemini_calls > 0,
+                WorkOrderLlmCall.created_at >= since,
+                WorkOrderLlmCall.deleted_at.is_(None),
+            ),
+        ).subquery("calls")
+        created_at = calls.c.created_at
         in_window = created_at > window_start
         row = self._session.execute(
             select(
                 now.label("now"),
                 today_start.label("today_start"),
-                func.coalesce(func.sum(calls).filter(created_at >= today_start), 0).label("today"),
-                func.coalesce(func.sum(calls).filter(in_window), 0).label("last_minute"),
+                func.coalesce(func.sum(calls.c.calls).filter(created_at >= today_start), 0).label(
+                    "today"
+                ),
+                func.coalesce(func.sum(calls.c.calls).filter(in_window), 0).label("last_minute"),
                 func.min(created_at).filter(in_window).label("oldest"),
-            ).where(calls > 0, created_at >= func.least(today_start, window_start))
+            ).select_from(calls)
         ).one()
         return GeminiUsage(
             calls_today=int(row.today),

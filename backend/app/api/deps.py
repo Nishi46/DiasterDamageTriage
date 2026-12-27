@@ -16,13 +16,13 @@ from app.domain.auth import DispatcherSession
 from app.domain.error_codes import UNSUPPORTED_MEDIA_TYPE
 from app.domain.incidents import DefaultPriorityScale, PriorityScale
 from app.domain.location import LocationRules
+from app.extraction.providers.gemini import GeminiVisionModel, make_client
 from app.managers.auth_manager import DISPATCHER_LOGIN_BUCKET, AuthManager
 from app.managers.config_manager import ConfigManager
 from app.managers.health_manager import HealthManager, QueueStats
 from app.managers.incident_action_manager import IncidentActionManager
 from app.managers.incident_detail_manager import (
     IncidentDetailManager,
-    NoWorkOrders,
     WorkOrderSummaryReader,
 )
 from app.managers.incident_query_manager import IncidentQueryManager
@@ -31,6 +31,7 @@ from app.managers.merge_manager import SpatialMergeManager
 from app.managers.priority_manager import DefaultPriorityManager
 from app.managers.queue_status_manager import QueueStatusManager, RepositoryPauseReader
 from app.managers.report_photo_manager import ReportPhotoManager
+from app.managers.work_order_manager import WorkOrderManager
 from app.media.local import LocalMediaStore
 from app.media.photo import PhotoLimits, PhotoProcessor
 from app.media.store import MediaStore
@@ -42,8 +43,11 @@ from app.repositories.incident_detail_repository import IncidentDetailRepository
 from app.repositories.incident_event_repository import IncidentEventFeed
 from app.repositories.incident_read_repository import IncidentReadRepository
 from app.repositories.system_repository import SystemRepository
+from app.repositories.work_order_repository import RepositoryWorkOrderSummaryReader
 from app.security.session_token import SessionTokens
 from app.stream.hub import HubSettings, StreamHub
+from app.work_orders.description import DescriptionWriter, load_work_order_prompt
+from app.work_orders.rules import WorkOrderRules
 
 SessionDep = Annotated[Session, Depends(get_session)]
 
@@ -270,8 +274,7 @@ def get_config_manager(settings: Annotated[Settings, Depends(get_settings)]) -> 
 
 
 def get_work_order_reader(session: SessionDep) -> WorkOrderSummaryReader:
-    # Feature 8 returns its work order repository here.
-    return NoWorkOrders()
+    return RepositoryWorkOrderSummaryReader(session)
 
 
 def get_incident_detail_manager(
@@ -305,3 +308,34 @@ def get_report_photo_manager(
     session: SessionDep, media: Annotated[MediaStore, Depends(get_media_store)]
 ) -> ReportPhotoManager:
     return ReportPhotoManager(session=session, media=media)
+
+
+# --- Work orders (Feature 8) ---
+
+
+def build_description_writer(settings: Settings) -> DescriptionWriter:
+    """Built once by `create_app`. No key, a blank key or `WORK_ORDER_USE_LLM=false` means no
+    model, so every description is the template. Building the client opens no connection."""
+    prompt = load_work_order_prompt(settings.work_order_prompt_version)
+    key = settings.gemini_api_key
+    secret = "" if key is None else key.get_secret_value().strip()
+    if not settings.work_order_use_llm or not secret:
+        return DescriptionWriter(None, prompt)
+    client = make_client(api_key=secret, timeout_s=settings.work_order_llm_timeout_s)
+    model = GeminiVisionModel(client.models, model=settings.gemini_model, owner=client)
+    return DescriptionWriter(model, prompt)
+
+
+def get_description_writer(request: Request) -> DescriptionWriter:
+    writer: DescriptionWriter = request.app.state.work_order_writer
+    return writer
+
+
+def get_work_order_manager(
+    session: SessionDep,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    writer: Annotated[DescriptionWriter, Depends(get_description_writer)],
+) -> WorkOrderManager:
+    rules: WorkOrderRules = request.app.state.work_order_rules
+    return WorkOrderManager(session=session, rules=rules, writer=writer, settings=settings)

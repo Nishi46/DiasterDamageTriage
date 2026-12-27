@@ -16,9 +16,11 @@ from app.domain.enums import (
     IncidentStatus,
     LocationSource,
     SourceType,
+    WorkOrderStatus,
 )
 from app.models.incidents import Incident, IncidentEvent, IncidentReport, MergeBlock
 from app.models.reports import Report, ReportExtraction
+from app.models.work_orders import WorkOrder, WorkOrderLlmCall
 
 EMBEDDING_DIMENSIONS = 768
 
@@ -222,3 +224,46 @@ def _seed_extraction(report_id: uuid.UUID, spec: ReportSpec) -> ReportExtraction
     else:
         overrides["raw_output"] = spec.extraction_raw_output
     return make_extraction(report_id, **overrides)
+
+
+def make_work_order_llm_call(**overrides: Any) -> WorkOrderLlmCall:
+    fields: dict[str, Any] = {
+        "incident_id": uuid.uuid4(),
+        "model": "gemini-3.5-flash-lite",
+        "prompt_version": "wo-v1",
+        "outcome": "succeeded",
+        "gemini_calls": 1,
+    }
+    fields.update(overrides)
+    return WorkOrderLlmCall(**fields)
+
+
+def make_work_order(incident_id: uuid.UUID, **overrides: Any) -> WorkOrder:
+    """A template draft; pass `status` with `decided_by`/`decided_at` (and a reason when
+    rejected) for a decided one."""
+    fields: dict[str, Any] = {
+        "incident_id": incident_id,
+        "incident_version": 1,
+        "incident_report_count": 1,
+        "status": WorkOrderStatus.DRAFT,
+        "title": "Fallen tree — Main St (1 report)",
+        "description": "Fallen tree reported at Main St.",
+        "description_source": "template",
+        "damage_type": "fallen_tree",
+        "hazards": {
+            "road_blocked": False,
+            "live_wire": False,
+            "structure_hit": False,
+            "vehicle_involved": False,
+            "water_depth": "none",
+        },
+        "crew_type": "tree_crew",
+        "equipment": ["chainsaw"],
+        "safety_notes": [],
+    }
+    if overrides.get("status") in (WorkOrderStatus.APPROVED, WorkOrderStatus.REJECTED):
+        fields |= {"decided_by": "Sam", "decided_at": datetime.now(UTC)}
+    if overrides.get("status") == WorkOrderStatus.REJECTED:
+        fields["rejection_reason"] = "Duplicate"
+    fields.update(overrides)
+    return WorkOrder(**fields)

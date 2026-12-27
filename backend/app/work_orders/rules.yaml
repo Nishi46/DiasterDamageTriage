@@ -1,0 +1,55 @@
+# Work order crew rules (Feature 8; demo values, contracts D8).
+#
+# A draft takes its damage type's entry (or `unclassified` when the type isn't trusted),
+# then applies each hazard override below, in this order, for every hazard the incident's
+# confident reports flag (and `water_depth_<depth>` for the deepest water). Then
+# `no_location` applies when the incident has no location. The last crew_type wins, and a
+# repeated item is listed once. Checked when the api starts: a bad edit stops it.
+
+# Every crew a type or override names, with the label the dispatcher's select shows.
+crew_types:
+  tree_crew: Tree crew
+  flood_response: Flood response
+  road_crew: Road crew
+  utility_liaison: Utility liaison
+  assessment_crew: Assessment crew
+
+types:
+  fallen_tree:
+    crew_type: tree_crew
+    equipment: [chainsaw, chipper, cones]
+    safety_notes: ["Check for wires tangled in branches before cutting."]
+  flooding:
+    crew_type: flood_response
+    equipment: [barricades, pump, "road closed signs"]
+    safety_notes: ["Do not drive through standing water."]
+  road_damage:
+    crew_type: road_crew
+    equipment: [cones, "cold patch", "warning signs"]
+    safety_notes: []
+  downed_line:
+    crew_type: utility_liaison
+    equipment: [cones, "caution tape"]
+    safety_notes:
+      - "Treat line as live — keep everyone 10 m back."
+      - "Notify the utility; city crews do not touch lines."
+  # No trusted damage type (D9): send someone to look before any work starts.
+  unclassified:
+    crew_type: assessment_crew
+    equipment: [cones]
+    safety_notes: ["Damage type not confirmed — assess before starting work."]
+
+hazard_overrides:
+  road_blocked:
+    equipment_add: ["detour signs"]
+    safety_add: ["Set up traffic control before work starts."]
+  live_wire:
+    crew_type: utility_liaison
+    safety_add: ["Treat line as live — keep everyone 10 m back."]
+  water_depth_deep:
+    equipment_add: [pump]
+    safety_add: ["Water may hide damaged road surface."]
+
+# The incident has no location (spec edge 10).
+no_location:
+  safety_add: ["Location needs confirming — check the reports before sending a crew."]
