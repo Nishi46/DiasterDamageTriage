@@ -104,6 +104,7 @@ jobs:
     env:
       EXTRACTION_MODE: replay
       GEMINI_API_KEY: ""
+      WORK_ORDER_USE_LLM: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
