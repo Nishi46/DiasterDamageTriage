@@ -183,3 +183,20 @@ def test_second_run_leaves_priorities_untouched(session: Session) -> None:
     session.expire_all()
 
     assert {i.id: (i.priority, i.updated_at) for i in session.scalars(select(Incident))} == first
+
+
+def test_merge_events_name_the_reports_they_brought_in(session: Session) -> None:
+    # The incident page's history counts evidence.report_ids, as a real merge writes it
+    # ("Merged 1 report"); without it the line read "Merged 0 reports".
+    seed(session)
+    session.commit()
+
+    merges = session.scalars(
+        select(IncidentEvent).where(IncidentEvent.kind == EventKind.MERGE)
+    ).all()
+    assert merges
+    for event in merges:
+        linked = session.scalars(
+            select(IncidentReport.report_id).where(IncidentReport.added_by_event_id == event.id)
+        ).all()
+        assert event.evidence["report_ids"] == [str(report_id) for report_id in linked]
