@@ -1,5 +1,13 @@
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { GeoJSONSource, Map as MapLibreMap, NavigationControl, type MapGeoJSONFeature, type PointLike } from 'maplibre-gl'
+import {
+  GeoJSONSource,
+  Map as MapLibreMap,
+  NavigationControl,
+  setWorkerUrl,
+  type MapGeoJSONFeature,
+  type PointLike,
+} from 'maplibre-gl'
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { OPENFREEMAP_STYLE_URL } from '../../lib/map/constants'
 import type { Bbox, LngLat } from '../../lib/geo'
 import { BAND_RANK } from '../../lib/priority'
@@ -8,6 +16,11 @@ import { toPinFeatures, type CircleCollection } from './geo'
 import { loadStyle } from './loadStyle'
 import type { MapPadding, MapView, MapViewEvents, MapViewFactory, MapViewOptions } from './mapView'
 import { readPinColors, renderImage } from './pinImages'
+
+// MapLibre 6 finds its worker next to its own file (new URL('maplibre-gl-worker.mjs', import.meta.url)). Vite's dev
+// pre-bundling and its production build both move that file without the worker (a 504 in dev, a missing file in dist),
+// so the map stayed blank. Pointing at the worker through a ?url import works in both. The worker has no imports.
+setWorkerUrl(workerUrl)
 
 // Checked by hand (plan M1–M6): jsdom has no WebGL, so components are tested against a fake MapView instead.
 
@@ -71,10 +84,12 @@ class MaplibreMapView implements MapView {
     })
     this.map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
 
-    this.map.on('styleimagemissing', (event) => {
+    // Pins and clusters are drawn on first use. MapLibre 6 only uses an image supplied by this resolver: the
+    // styleimagemissing event now fires after the request has failed, so drawing there left the map without pins.
+    this.map.setMissingStyleImageResolver((id) => {
       const pixelRatio = window.devicePixelRatio || 1
-      const image = renderImage(event.id, pixelRatio)
-      if (image && !this.map.hasImage(event.id)) this.map.addImage(event.id, image, { pixelRatio })
+      const image = renderImage(id, pixelRatio)
+      if (image && !this.map.hasImage(id)) this.map.addImage(id, image, { pixelRatio })
     })
     this.map.on('load', () => {
       this.addLayers()
