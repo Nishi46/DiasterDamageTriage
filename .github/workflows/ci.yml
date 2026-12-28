@@ -134,6 +134,11 @@ jobs:
       # Before the dead proxy below: installing packages needs the network.
       - run: uv sync --frozen
 
+      # The README's results table must match the committed evals/results files: a number with
+      # no file behind it, or a file the README doesn't show, fails here. Reads files only.
+      - name: README results match evals/results
+        run: uv run python -m app.evals report --readme --check
+
       # The dead proxy covers the storm's api and worker subprocesses, which pytest-socket
       # can't reach: httpx and google-genai both honour HTTPS_PROXY. Loopback stays direct. On Linux
       # runners env names are case-sensitive; the upper-case names are the ones these tools read.

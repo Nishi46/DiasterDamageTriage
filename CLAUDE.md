@@ -31,6 +31,7 @@ Run from the repo root unless a `cd` is shown. The backend tests need the `db` s
 | Record the replay cache (live Gemini; resumable, exit 3 at the daily budget) | `make evals-record` (`MAX_CALLS=N` stops early) |
 | Run the evals on the recorded cache | `make evals-run SPLIT=dev` (or `test`, `all`) |
 | Tune the merge thresholds (dev split only; writes a file, never edits settings) | `make evals-tune` (`GRID=small` for a quick check) |
+| Rewrite the README results table from `evals/results` (CI runs the check) | `make evals-report` (`CHECK=1` only compares, exit 1 with a diff) |
 | The eval baseline gate and the storm tests (skipped by plain `pytest`) | `make test-evals` |
 | Replay the 500-report storm with a worker kill, on a fresh `triage_storm_eval` | `make storm` (`REPORTS=`, `DURATION=` override; small run by hand: `cd backend && uv run python -m app.storm run --reports 50 --duration 1m`) |
 
@@ -51,11 +52,12 @@ Run from the repo root unless a `cd` is shown. The backend tests need the `db` s
 - **Low confidence (D9):** an extraction below `EXTRACTION_MIN_CONFIDENCE` places its report as unclassified and is never merged by type. `app/repositories/shared_sql.py` holds the one view stub and the one current-extraction ordering.
 - **Test database:** tests use `TEST_DATABASE_URL` (default `triage_test`), which `tests/conftest.py` drops, re-creates and migrates once per run and truncates between tests. The run refuses to start unless that database's name ends in `_test` and differs from `DATABASE_URL`'s.
 - **Evals (Feature 9):** code in `backend/app/evals/`, data in the root `evals/` (`dataset/` is committed, `cache/` holds the recorded JSONL replay cache, `runs/` is scratch and ignored). The tools reach the system only through intake (with `SIMULATOR_TOKEN`), `build_worker` and their own repositories, each on a throwaway database whose name must end in `_eval` (`app/db/maintenance.py` checks it). Only `evals record` ever calls a model. The storm (`app/storm/`) starts its own api and workers as subprocesses on `triage_storm_eval`, in replay mode with no API key, and checks 0 lost, 0 duplicates, 0 failed, accepted = stored and the candidate cap never firing; `generate.py`, `checks.py` and `types.py` are pure. `dataset.py`, `metrics.py`, `results.py`, `photos.py`, `validate.py` and `sheet.py` are pure, which `tests/test_layer_imports.py` enforces. In replay mode the worker reads the database first, then the JSONL cache, and a miss fails the job at once (`REPLAY_CACHE_MISS`); the worker won't start without `REPLAY_CACHE_DIR`.
+- **README results:** the table between `<!-- results:start -->` and `<!-- results:end -->` is generated, never hand-edited: `app/evals/readme.py` (pure) renders it and `app/evals/report.py` finds the committed baseline, `all`-split and 500-report storm files. A row with no file reads "not measured", and a target never appears as a value. `docs/demo-script.md` is the video script.
 - **Ports:** the compose database listens on host port **5435**, not 5432. The API is on 8000. Both bind to 127.0.0.1 only.
 
 ## What this is
 
-A 4-week portfolio prototype (about 15 hours a week). A resident submits a damage report from a phone (photo, text, optional voice note, GPS). An agent extracts the damage type and location. Duplicate reports merge into incidents, and rules rank them on a live map. A dispatcher approves or rejects a drafted work order.
+A 4-week portfolio prototype (about 15 hours a week). A resident submits a damage report from a phone (photo, text, GPS). An agent extracts the damage type, severity and hazards; the location comes from GPS, a map pin or the photo's EXIF. Duplicate reports merge into incidents, and rules rank them on a live map. A dispatcher approves or rejects a drafted work order.
 
 Scope is limited to one town, non-emergency damage and four damage types: fallen tree, flooding, road damage, downed line or pole. All reports are made up. This is not an emergency dispatch system. Don't build 911 or emergency dispatch features: the only emergency element is a disclaimer that tells people to call 911 (a static notice, plus a banner when extraction flags `people_in_danger`). Don't use real resident data.
 
@@ -67,12 +69,12 @@ Report form → FastAPI intake → Queue → LangGraph agent (extract + locate) 
 ```
 
 - **Frontend:** React, TypeScript and MapLibre, with OpenFreeMap tiles (no API key).
-- **Backend:** Python, FastAPI, LangChain and LangGraph.
-- **Database:** Postgres with PostGIS (spatial merging) and pgvector (similarity merging). Docker locally, Supabase when hosted.
+- **Backend:** Python, FastAPI and LangGraph (the extraction graph), calling Gemini through `google-genai`. LangChain is not a dependency.
+- **Database:** Postgres with PostGIS (spatial merging) and pgvector (similarity merging). Docker locally (Supabase only if the hosted demo comes back).
 - **Queue (decided):** pipeline code talks only to a small queue interface, implemented on Postgres (`FOR UPDATE SKIP LOCKED`) everywhere, including the hosted demo. The Kafka adapter was cut (D12); the interface stays, so it could come back. Processing must be idempotent by report ID, because a report can be delivered more than once.
 - **Models:** Gemini API free tier (`gemini-3.5-flash-lite`, and `gemini-embedding-001` at 768 dimensions). The Ollama fallback and voice notes were cut (D12).
 - **Evals:** pytest and the `evals` tools, later run in GitHub Actions in replay mode (Feature 11). LangSmith tracing was cut (D12).
-- **Hosting:** Render free web service, plus Cloudflare Quick Tunnel for live phone testing (browser geolocation needs HTTPS).
+- **Hosting:** none for now (D14): the demo runs on a laptop, and a phone reaches it through a Cloudflare Quick Tunnel (browser geolocation needs HTTPS). `.planning/plans/ship.md` keeps the Render and Supabase plan for later.
 
 ## Design constraints that span multiple components
 
