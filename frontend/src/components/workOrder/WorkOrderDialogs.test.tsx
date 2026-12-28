@@ -109,7 +109,15 @@ describe('ApproveDialog', () => {
   })
 })
 
-function RejectHarness({ onConfirm, error = null }: { onConfirm: (reason: string) => void; error?: string | null }) {
+function RejectHarness({
+  onConfirm,
+  error = null,
+  staleReason = null,
+}: {
+  onConfirm: (reason: string) => void
+  error?: string | null
+  staleReason?: StaleReason | null
+}) {
   const [open, setOpen] = useState(false)
   const opener = useRef<HTMLButtonElement>(null)
   return (
@@ -121,6 +129,7 @@ function RejectHarness({ onConfirm, error = null }: { onConfirm: (reason: string
         <RejectDialog
           sending={false}
           error={error}
+          staleReason={staleReason}
           onConfirm={onConfirm}
           onCancel={() => setOpen(false)}
           opener={opener}
@@ -174,6 +183,18 @@ describe('RejectDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Reject…' }))
     expect(screen.getByRole('button', { name: 'Reject work order' }).className).toMatch(/emergency/)
     expect(screen.getByText('The incident stays open, and you can draft a new order later.')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['INCIDENT_CLOSED', 'The incident stays closed. Reopen it to draft a new order.'],
+    ['INCIDENT_MERGED', 'The incident was merged into another. Draft a new order from that one.'],
+    ['INCIDENT_CHANGED', 'The incident stays open, and you can draft a new order later.'],
+  ] as const)('says what happens next when the draft is stale (%s)', async (staleReason, line) => {
+    const user = userEvent.setup()
+    render(<RejectHarness onConfirm={vi.fn()} staleReason={staleReason} />)
+    await user.click(screen.getByRole('button', { name: 'Reject…' }))
+    expect(screen.getByText(line)).toBeInTheDocument()
+    expect(screen.getAllByText(/stays open|stays closed|merged into another/)).toHaveLength(1)
   })
 
   it('returns focus to the opener on close', async () => {

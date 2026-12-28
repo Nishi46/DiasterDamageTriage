@@ -181,7 +181,7 @@ Reject this work order?
 Reason (required)
 [Duplicate of incident 9c3…                        ]  27 / 500
 
-The incident stays open, and you can draft a new order later.
+The incident stays open, and you can draft a new order later. *(Build note: when the draft is stale because the incident was closed this line reads "The incident stays closed. Reopen it to draft a new order.", and when it was merged "The incident was merged into another. Draft a new order from that one.")*
                                    [Cancel]  [Reject work order]
 ```
 Empty reason: GOV.UK error summary "Give a reason for rejecting" linked to the field. The confirming button uses `--color-emergency` background with `--color-on-emergency` text (6.6:1, already checked in the tokens file) — a destructive action, so it's not styled as the primary teal.
