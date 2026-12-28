@@ -3,7 +3,7 @@ import { readTokenColor, type ColorToken } from '../../styles/tokenColors'
 import type { PriorityBand } from '../../types/incident'
 
 // Pins and clusters are images drawn here, not map text, so their numbers show even when the tile host (and its
-// glyphs) is down (spec edge case 11). MapLibre asks for each id through `styleimagemissing`.
+// glyphs) is down (spec edge case 11). MapLibre asks for each id through the map's missing-image resolver.
 
 export interface PinColors {
   high: string

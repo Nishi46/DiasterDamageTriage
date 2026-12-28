@@ -91,8 +91,55 @@ function activatedControl(event: MouseEvent): HTMLElement | null {
   return event.target instanceof Element ? event.target.closest<HTMLElement>('button, a[href]') : null
 }
 
-const isTextEntry = (target: EventTarget) =>
+const isTextEntry = (target: EventTarget | null) =>
   target instanceof HTMLTextAreaElement || (target instanceof HTMLInputElement && target.type === 'text')
+
+// Below 768 px the decision bar is static while a text field has focus and fixed otherwise, so changing mode moves it.
+// A press that takes focus out of a field (a tap on Save with the keyboard up) would move the bar between the press and
+// the release and lose the click, so while a pointer is down the change waits for the release.
+function useStaticWhileTyping() {
+  const [inputFocused, setInputFocused] = useState(false)
+  const pointerDown = useRef(false)
+
+  useEffect(() => {
+    const down = () => {
+      pointerDown.current = true
+    }
+    const up = () => {
+      pointerDown.current = false
+    }
+    document.addEventListener('pointerdown', down, true)
+    document.addEventListener('pointerup', up, true)
+    document.addEventListener('pointercancel', up, true)
+    return () => {
+      document.removeEventListener('pointerdown', down, true)
+      document.removeEventListener('pointerup', up, true)
+      document.removeEventListener('pointercancel', up, true)
+    }
+  }, [])
+
+  const settle = () => {
+    if (!pointerDown.current) {
+      setInputFocused(isTextEntry(document.activeElement))
+      return
+    }
+    // The click is dispatched right after the release, so the timeout runs once it has landed.
+    const done = () => {
+      document.removeEventListener('pointerup', done, true)
+      document.removeEventListener('pointercancel', done, true)
+      window.setTimeout(() => setInputFocused(isTextEntry(document.activeElement)), 0)
+    }
+    document.addEventListener('pointerup', done, true)
+    document.addEventListener('pointercancel', done, true)
+  }
+
+  const onFocus = (event: FocusEvent) => {
+    if (isTextEntry(event.target)) setInputFocused(true)
+    else settle()
+  }
+
+  return { inputFocused, onFocus, onBlur: settle }
+}
 
 const formKey = (view: WorkOrderView) => `${view.workOrder.id}:${view.workOrder.version}:${view.workOrder.updatedAt}`
 
@@ -120,7 +167,7 @@ function WorkOrderView({ view, form, onEdit, onReset, actions, activated }: View
   const [dialog, setDialog] = useState<DialogKind | null>(null)
   const [dialogError, setDialogError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [inputFocused, setInputFocused] = useState(false)
+  const { inputFocused, onFocus, onBlur } = useStaticWhileTyping()
   const [focusReload, setFocusReload] = useState(0)
 
   // Focus moves after the render that shows the new values, so the heading is read with its new text.
@@ -208,9 +255,6 @@ function WorkOrderView({ view, form, onEdit, onReset, actions, activated }: View
     setFocusHeading((n) => n + 1)
   }
 
-  const onFocus = (event: FocusEvent) => setInputFocused(isTextEntry(event.target))
-  const onBlur = () => setInputFocused(false)
-
   return (
     <>
       <div className={styles.banners}>
@@ -295,6 +339,7 @@ function WorkOrderView({ view, form, onEdit, onReset, actions, activated }: View
       {dialog === 'reject' && (
         <RejectDialog
           sending={actions.pending === 'reject'}
+          staleReason={stale}
           error={dialogError}
           onConfirm={(reason) => void reject(reason)}
           onCancel={() => setDialog(null)}

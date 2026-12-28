@@ -295,7 +295,9 @@ def _rows(now: datetime) -> list[tuple[type[Base], list[dict[str, Any]]]]:
                     "incident_id": incident_id,
                     "kind": EventKind.MERGE,
                     "actor": Actor.SYSTEM,
+                    # report_ids is what a real merge writes and what the history line counts.
                     "evidence": {
+                        "report_ids": [str(seed_id(merge.report_key))],
                         "distance_m": merge.distance_m,
                         "similarity": merge.similarity,
                         "time_gap_s": merge.time_gap_s,

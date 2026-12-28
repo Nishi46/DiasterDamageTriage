@@ -20,6 +20,11 @@ updates:
     groups:
       frontend-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # TypeScript 7 is outside typescript-eslint's peer range, so npm ci fails. Take it
+      # once typescript-eslint supports it.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
     directories:
@@ -28,6 +33,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    ignore:
+      # A Postgres major needs the matching postgresql-NN-postgis-3 and -pgvector packages,
+      # a new data volume (pg_upgrade or a reset) and, from 18, a new volume path. Do it by hand.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
