@@ -23,7 +23,9 @@ from app.evals.dataset import (
 )
 from app.evals.exit_codes import ExitCode
 from app.evals.photos import PhotoConflictError, prepare
+from app.evals.readme import MarkerError
 from app.evals.record import FailuresFileError, RecordOptions, read_failures, record_command
+from app.evals.report import ResultsFileError, readme_update, write_readme
 from app.evals.run import DEFAULT_SINGLE_REPORT_CAP, RunOptions, run_command
 from app.evals.sheet import SheetError, import_sheet, write_import, write_template
 from app.evals.tune import GRIDS, tune_command
@@ -31,6 +33,8 @@ from app.evals.validate import CoverageMinimums, Level, has_errors, validate
 from app.extraction.replay_cache import ReplayCache, ReplayCacheError
 
 DATASET_DIR_NAME: Final = "dataset"
+RESULTS_DIR_NAME: Final = "results"
+README_NAME: Final = "README.md"  # in the repo root, beside EVALS_DIR
 SHEET_DIR_NAME: Final = "sheet"
 SPLITS: Final = ("dev", "test", "all")
 TUNE_SPLITS: Final = ("dev", "test")
@@ -396,6 +400,65 @@ def _add_tune(sub: SubParsers) -> None:
     parser.set_defaults(handler=_tune)
 
 
+# --- report ---
+
+
+def _report(args: argparse.Namespace, ctx: Context) -> int:
+    if not args.readme:
+        ctx.complain("evals report only writes the README's results table; pass --readme.")
+        return ExitCode.USAGE
+    evals_dir = ctx.settings.evals_dir
+    given: Path | None = args.readme_path
+    readme = given if given is not None else evals_dir.parent / README_NAME
+    if not readme.is_file():
+        ctx.complain(f"No README at {readme}; pass --readme-path.")
+        return ExitCode.USAGE
+    try:
+        update = readme_update(evals_dir / RESULTS_DIR_NAME, readme)
+    except MarkerError as err:
+        ctx.complain(str(err))
+        return ExitCode.USAGE
+    except ResultsFileError as err:
+        ctx.complain(str(err))
+        return ExitCode.FAILED
+    if args.check:
+        if update.changed:
+            ctx.say(update.diff(readme.name))
+            ctx.complain(
+                f"{readme} doesn't match the results files; run `make evals-report` and commit it."
+            )
+            return ExitCode.FAILED
+        ctx.say(f"{readme} matches the results files.")
+        return ExitCode.OK
+    if update.changed:
+        write_readme(readme, update)
+        ctx.say(f"updated the results table in {readme}")
+    else:
+        ctx.say(f"{readme} already matches the results files.")
+    return ExitCode.OK
+
+
+def _add_report(sub: SubParsers) -> None:
+    parser = sub.add_parser(
+        "report", help="write the README's results table from the committed results files"
+    )
+    parser.add_argument(
+        "--readme", action="store_true", help="rewrite the table between the results markers"
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="write nothing; exit 1 with a diff if the README's table differs",
+    )
+    parser.add_argument(
+        "--readme-path",
+        type=Path,
+        default=None,
+        help="the README to update (default: README.md beside EVALS_DIR)",
+    )
+    parser.set_defaults(handler=_report)
+
+
 REGISTRARS: list[Callable[[SubParsers], None]] = [
     _add_import_sheet,
     _add_prepare_photos,
@@ -404,6 +467,7 @@ REGISTRARS: list[Callable[[SubParsers], None]] = [
     _add_record,
     _add_run,
     _add_tune,
+    _add_report,
 ]
 
 

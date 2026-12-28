@@ -62,7 +62,16 @@ def test_priority_scoring_does_not_import_the_database(path: Path) -> None:
 EVALS_DIR = APP_DIR / "evals"
 PURE_EVAL_MODULES = [
     EVALS_DIR / name
-    for name in ("dataset.py", "metrics.py", "results.py", "photos.py", "validate.py", "sheet.py")
+    for name in (
+        "dataset.py",
+        "metrics.py",
+        "results.py",
+        "photos.py",
+        "validate.py",
+        "sheet.py",
+        "readme.py",  # Feature 11: the README results table
+        "report.py",  # reads the results files, never a database
+    )
 ]
 # The storm's pure modules: the plan generator, the checks and the result types they share.
 PURE_STORM_MODULES = [APP_DIR / "storm" / name for name in ("generate.py", "checks.py", "types.py")]

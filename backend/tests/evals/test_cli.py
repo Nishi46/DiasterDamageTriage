@@ -2,6 +2,7 @@
 
 import csv
 import io
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -18,9 +19,13 @@ from app.evals.dataset import (
     load_reports,
 )
 from app.evals.exit_codes import ExitCode
+from app.evals.metrics import Ratio
+from app.evals.readme import END_MARKER, NOT_MEASURED, START_MARKER
+from app.evals.results import EvalResults, results_path
 from app.evals.sheet import INCIDENT_COLUMNS, PHOTO_COLUMNS, REPORT_COLUMNS
 from app.evals.validate import report_content_hash
 from tests.evals.helpers import RELAXED, build_dataset
+from tests.evals.readme_helpers import OTHER_SHA, RUN_AT, eval_results, storm_results
 from tests.images import jpeg
 
 SAFE_EVAL_URL = "postgresql+psycopg://u:p@nowhere.invalid:1/cli_eval"
@@ -365,3 +370,211 @@ def test_validate_cache_counts_recorded_failures_as_covered(
 
     assert result.code == ExitCode.OK, result.out
     assert "cache_uncovered" not in result.out
+
+
+# --- report --readme (Feature 11 task 4.2) ---
+
+
+def _readme_settings(tmp_path: Path) -> Settings:
+    return _settings(tmp_path)
+
+
+def _results_dir(tmp_path: Path) -> Path:
+    path = tmp_path / "evals" / "results"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _write_readme(tmp_path: Path, body: str = "old\n") -> Path:
+    readme = tmp_path / "README.md"
+    readme.write_text(
+        f"# Title\n\nIntro.\n\n{START_MARKER}\n{body}{END_MARKER}\n\n## After\n", encoding="utf-8"
+    )
+    return readme
+
+
+def _commit_baseline(tmp_path: Path, results: EvalResults | None = None) -> EvalResults:
+    results = results if results is not None else eval_results()
+    (_results_dir(tmp_path) / "baseline.json").write_text(
+        results.model_dump_json(indent=2), encoding="utf-8"
+    )
+    return results
+
+
+def _write_storm(tmp_path: Path, name: str, **changes: Any) -> None:
+    (_results_dir(tmp_path) / name).write_text(
+        storm_results(**changes).model_dump_json(indent=2), encoding="utf-8"
+    )
+
+
+def _table(readme: Path) -> str:
+    text = readme.read_text(encoding="utf-8")
+    return text[text.index(START_MARKER) : text.index(END_MARKER)]
+
+
+def test_report_needs_readme(tmp_path: Path) -> None:
+    _write_readme(tmp_path)
+    assert _run(_readme_settings(tmp_path), "report").code == ExitCode.USAGE
+
+
+def test_report_writes_only_the_marked_section(tmp_path: Path) -> None:
+    readme = _write_readme(tmp_path)
+
+    run = _run(_readme_settings(tmp_path), "report", "--readme")
+
+    assert run.code == ExitCode.OK, run.err
+    text = readme.read_text(encoding="utf-8")
+    assert text.startswith(f"# Title\n\nIntro.\n\n{START_MARKER}\n")
+    assert text.endswith(f"{END_MARKER}\n\n## After\n")
+    assert NOT_MEASURED in _table(readme)
+
+
+def test_report_check_passes_with_no_baseline_and_a_not_measured_readme(tmp_path: Path) -> None:
+    readme = _write_readme(tmp_path)
+    assert _run(_readme_settings(tmp_path), "report", "--readme").code == ExitCode.OK
+    before = readme.read_text(encoding="utf-8")
+
+    run = _run(_readme_settings(tmp_path), "report", "--readme", "--check")
+
+    assert run.code == ExitCode.OK, run.out + run.err
+    assert readme.read_text(encoding="utf-8") == before
+
+
+def test_report_check_on_a_matching_readme_exits_0(tmp_path: Path) -> None:
+    _commit_baseline(tmp_path)
+    readme = _write_readme(tmp_path)
+    assert _run(_readme_settings(tmp_path), "report", "--readme").code == ExitCode.OK
+
+    assert _run(_readme_settings(tmp_path), "report", "--readme", "--check").code == ExitCode.OK
+    assert "92.0%" in _table(readme)
+
+
+def test_check_fails_when_the_readme_differs(tmp_path: Path) -> None:
+    _commit_baseline(tmp_path)
+    readme = _write_readme(tmp_path)
+    assert _run(_readme_settings(tmp_path), "report", "--readme").code == ExitCode.OK
+    _commit_baseline(tmp_path, eval_results(precision=Ratio(45, 50)))
+    before = readme.read_text(encoding="utf-8")
+
+    run = _run(_readme_settings(tmp_path), "report", "--readme", "--check")
+
+    assert run.code == ExitCode.FAILED
+    assert "-| Merge precision (pairwise) | 92.0%" in run.out
+    assert "+| Merge precision (pairwise) | 90.0%" in run.out
+    assert readme.read_text(encoding="utf-8") == before  # check mode writes nothing
+
+
+def test_report_without_markers_exits_2_naming_them(tmp_path: Path) -> None:
+    readme = tmp_path / "README.md"
+    readme.write_text("# No markers\n", encoding="utf-8")
+
+    run = _run(_readme_settings(tmp_path), "report", "--readme")
+
+    assert run.code == ExitCode.USAGE
+    assert START_MARKER in run.err and END_MARKER in run.err
+    assert readme.read_text(encoding="utf-8") == "# No markers\n"
+
+
+def test_report_without_a_readme_exits_2(tmp_path: Path) -> None:
+    run = _run(_readme_settings(tmp_path), "report", "--readme")
+
+    assert run.code == ExitCode.USAGE
+    assert "README.md" in run.err
+
+
+def test_report_takes_another_readme_path(tmp_path: Path) -> None:
+    other = tmp_path / "docs" / "OTHER.md"
+    other.parent.mkdir()
+    other.write_text(f"{START_MARKER}\n{END_MARKER}\n", encoding="utf-8")
+
+    run = _run(_readme_settings(tmp_path), "report", "--readme", "--readme-path", str(other))
+
+    assert run.code == ExitCode.OK, run.err
+    assert NOT_MEASURED in other.read_text(encoding="utf-8")
+
+
+def test_report_links_the_run_file_matching_the_baseline(tmp_path: Path) -> None:
+    baseline = _commit_baseline(tmp_path)
+    readme = _write_readme(tmp_path)
+    assert _run(_readme_settings(tmp_path), "report", "--readme").code == ExitCode.OK
+    assert "(evals/results/baseline.json)" in _table(readme)
+
+    run_file = results_path(
+        _results_dir(tmp_path), baseline.run.run_at.date(), baseline.run.git_sha, "test"
+    )
+    run_file.write_text(baseline.model_dump_json(), encoding="utf-8")
+    assert _run(_readme_settings(tmp_path), "report", "--readme").code == ExitCode.OK
+
+    assert f"(evals/results/{run_file.name})" in _table(readme)
+    assert "(evals/results/baseline.json)" not in _table(readme)
+
+
+def test_report_uses_the_all_split_only_from_the_baselines_commit(tmp_path: Path) -> None:
+    _commit_baseline(tmp_path)
+    readme = _write_readme(tmp_path)
+    other = eval_results(split="all", git_sha=OTHER_SHA, urgent=Ratio(7, 10))
+    (_results_dir(tmp_path) / "2026-12-24-fedcba9-all-replay.json").write_text(
+        other.model_dump_json(), encoding="utf-8"
+    )
+    assert _run(_readme_settings(tmp_path), "report", "--readme").code == ExitCode.OK
+    assert "70.0%" not in _table(readme)
+
+    same = eval_results(split="all", urgent=Ratio(9, 10))
+    (_results_dir(tmp_path) / "2026-12-24-0123456-all-replay.json").write_text(
+        same.model_dump_json(), encoding="utf-8"
+    )
+    assert _run(_readme_settings(tmp_path), "report", "--readme").code == ExitCode.OK
+    assert "| 90.0% | 9/10 |" in _table(readme)
+    assert "(evals/results/2026-12-24-0123456-all-replay.json)" in _table(readme)
+
+
+def test_report_takes_the_newest_storm_of_at_least_500_reports(tmp_path: Path) -> None:
+    readme = _write_readme(tmp_path)
+    _write_storm(
+        tmp_path, "2026-12-20-0123456-storm-replay.json", lost=2, run_at=RUN_AT - timedelta(days=4)
+    )
+    _write_storm(tmp_path, "2026-12-24-0123456-storm-replay.json", lost=0)
+    _write_storm(
+        tmp_path,
+        "2026-12-26-0123456-storm-replay.json",
+        reports=300,
+        run_at=RUN_AT + timedelta(days=2),
+    )
+
+    assert _run(_readme_settings(tmp_path), "report", "--readme").code == ExitCode.OK
+
+    table = _table(readme)
+    assert "| 0 | 0/500 | 500 | storm | 2026-12-24 |" in table
+    assert "(evals/results/2026-12-24-0123456-storm-replay.json)" in table
+
+
+def test_report_with_a_broken_results_file_exits_1_naming_it(tmp_path: Path) -> None:
+    _write_readme(tmp_path)
+    (_results_dir(tmp_path) / "baseline.json").write_text("{not json", encoding="utf-8")
+
+    run = _run(_readme_settings(tmp_path), "report", "--readme")
+
+    assert run.code == ExitCode.FAILED
+    assert "baseline.json" in run.err
+
+
+@pytest.mark.parametrize(
+    ("change", "named"),
+    [({"split": "dev"}, "'dev'"), ({"mode": "live"}, "'live'")],
+    ids=["dev-split", "live-mode"],
+)
+def test_report_refuses_a_baseline_that_is_not_a_test_split_replay(
+    tmp_path: Path, change: dict[str, str], named: str
+) -> None:
+    results = eval_results()
+    _commit_baseline(
+        tmp_path, results.model_copy(update={"run": results.run.model_copy(update=change)})
+    )
+    readme = _write_readme(tmp_path)
+    before = readme.read_text(encoding="utf-8")
+
+    run = _run(_readme_settings(tmp_path), "report", "--readme")
+
+    assert run.code == ExitCode.FAILED
+    assert "baseline.json" in run.err and named in run.err
+    assert readme.read_text(encoding="utf-8") == before
