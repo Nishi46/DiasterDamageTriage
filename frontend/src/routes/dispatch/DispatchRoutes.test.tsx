@@ -1,7 +1,7 @@
 import { QueryObserver } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { RouterProvider, createMemoryRouter } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as authApi from '../../api/auth'
 import * as incidentsApi from '../../api/incidents'
 import * as workOrderApi from '../../api/workOrder'
@@ -35,6 +35,14 @@ async function renderApp(path: string) {
   )
   return router
 }
+
+// The router lazy-loads each audience's screens. Load both chunks once before any test, so
+// the first test's findBy (1 s) doesn't also pay for a cold transform of every dispatcher
+// page on a busy machine.
+beforeAll(async () => {
+  await import('../../router')
+  await import('./DispatchRoutes')
+})
 
 beforeEach(() => {
   stubConfigFetch()
