@@ -1,7 +1,7 @@
 # Epic: disaster-damage-triage
 
 **Created**: 2026-12-22
-**Status**: in progress (Features 1, 5 and 6 done; 2–4 week-1 slice merged)
+**Status**: in progress (all build work merged; Feature 9 waits on the labelled dataset, and hosting is deferred)
 **Owner**: Nishi
 
 ---
@@ -26,16 +26,16 @@ After a storm, duplicate and vague damage reports hide what a public works crew 
 | # | Feature | Status | Spec | Plan | Depends On |
 |---|---------|--------|------|------|------------|
 | 1 | Foundation and data model | done | [spec](../specs/foundation-and-data-model.md) | [plan](../plans/foundation-and-data-model.md) | — |
-| 2 | Report intake | building | [spec](../specs/report-intake.md) | [plan](../plans/report-intake.md) | #1 |
-| 3 | Extraction worker | building | [spec](../specs/extraction-worker.md) | [plan](../plans/extraction-worker.md) | #2 |
-| 4 | Live map and incident list | building | [spec](../specs/live-map.md) | [plan](../plans/live-map.md) | #3 |
+| 2 | Report intake | done (D13 scope) | [spec](../specs/report-intake.md) | [plan](../plans/report-intake.md) | #1 |
+| 3 | Extraction worker | done (D13 scope) | [spec](../specs/extraction-worker.md) | [plan](../plans/extraction-worker.md) | #2 |
+| 4 | Live map and incident list | done (D13 scope) | [spec](../specs/live-map.md) | [plan](../plans/live-map.md) | #3 |
 | 5 | Merge engine | done | [spec](../specs/merge-engine.md) | [plan](../plans/merge-engine.md) | #3 |
 | 6 | Priority rules | done | [spec](../specs/priority-rules.md) | [plan](../plans/priority-rules.md) | #5 |
-| 7 | Incident detail with undo and split | planned | [spec](../specs/incident-detail.md) | [plan](../plans/incident-detail.md) | #4, #6 |
-| 8 | Work order approval | planned | [spec](../specs/work-order.md) | [plan](../plans/work-order.md) | #7 |
-| 9 | Evals and storm simulator | planned | [spec](../specs/evals-and-storm-simulator.md) | [plan](../plans/evals-and-storm-simulator.md) | #3, #5, #6 |
+| 7 | Incident detail with undo and split | done | [spec](../specs/incident-detail.md) | [plan](../plans/incident-detail.md) | #4, #6 |
+| 8 | Work order approval | done | [spec](../specs/work-order.md) | [plan](../plans/work-order.md) | #7 |
+| 9 | Evals and storm simulator | built (numbers wait on the dataset) | [spec](../specs/evals-and-storm-simulator.md) | [plan](../plans/evals-and-storm-simulator.md) | #3, #5, #6 |
 | 10 | Kafka adapter (optional) | cut (D12) | [spec](../specs/kafka-adapter.md) | — | #1, #9 |
-| 11 | Ship: CI, hosting, README, demo | planned (hosting deferred, D14) | [spec](../specs/ship.md) | [plan](../plans/ship.md) | #8, #9 |
+| 11 | Ship: CI, hosting, README, demo | done: CI, README, demo script (hosting deferred, D14) | [spec](../specs/ship.md) | [plan](../plans/ship.md) | #8, #9 |
 | 12 | Voice notes (should have) | cut (D12) | [spec](../specs/voice-notes.md) | — | #2, #3 |
 | 13 | Landmark location (should have) | cut (D12) | [spec](../specs/landmark-location.md) | — | #3 |
 
