@@ -1,0 +1,45 @@
+incident_id,damage_type,severity,urgent,true_lat,true_lon,road_blocked,live_wire,structure_hit,vehicle_involved,water_depth,hard_case,split,description,notes
+inc-001,fallen_tree,high,yes,37.66040,-121.87530,yes,,,,,,,tree across Main St at Neal St,
+inc-002,fallen_tree,medium,no,37.67450,-121.89350,no,,,,,,,large branch on the Hopyard Rd sidewalk,
+inc-003,fallen_tree,low,no,37.68100,-121.91000,no,,,,,,,small limb in the Muirwood Dr bike lane,
+inc-004,fallen_tree,high,yes,37.67000,-121.86800,yes,,,,,near_but_separate,,tree across Black Ave at the park entrance,"About 90 m west of inc-005 on the same street, with overlapping times. Must stay a separate incident."
+inc-005,fallen_tree,medium,no,37.67000,-121.86700,no,,yes,,,near_but_separate,,"pine on a fence along Black Ave, off the road",About 90 m east of inc-004 on the same street. Must stay a separate incident.
+inc-006,fallen_tree,high,yes,37.66550,-121.88900,,,yes,,,,,tree on a garage roof on Dennis Dr,
+inc-007,fallen_tree,medium,no,37.66250,-121.87050,no,,,yes,,,,branch on a parked car on Division St,
+inc-008,fallen_tree,low,no,37.65750,-121.86800,,,,,,,,branches scattered on the Kottinger Park path,
+inc-009,fallen_tree,medium,yes,37.65000,-121.90500,yes,,,,,,,tree blocking one lane of Foothill Rd near Bernal,
+inc-010,fallen_tree,low,no,37.67950,-121.88750,no,,,,,,,"leaning tree in the sports park, not down",
+inc-011,fallen_tree,medium,no,37.65600,-121.85300,no,,,,,,,tree down across the Vineyard Ave sidewalk,
+inc-012,flooding,high,yes,37.67900,-121.88000,yes,,,,deep,both_sides,,"Valley Ave underpass by the arroyo, deep water","Reported from both ends of the underpass, about 160 m apart. Must merge into one incident."
+inc-013,flooding,medium,no,37.66800,-121.86000,no,,,,shallow,time_window,,"Stanley Blvd low spot, night 1, shallow",Same spot as inc-014 but more than 12 h earlier. Must stay a separate incident.
+inc-014,flooding,high,yes,37.66800,-121.86000,yes,,,,deep,time_window,,"Stanley Blvd low spot, night 2, deep",Same spot as inc-013 but more than 12 h later. Must stay a separate incident.
+inc-015,flooding,low,no,37.66150,-121.87450,,,,,shallow,,,ankle-deep ponding in the lot behind Main St,
+inc-016,flooding,medium,no,37.67700,-121.87400,no,,,,shallow,,,storm drain backing up on Santa Rita Rd,
+inc-017,flooding,high,yes,37.68800,-121.86500,,,yes,,deep,,,water into garages on a street off Mohr Ave,
+inc-018,flooding,medium,no,37.68700,-121.87200,,,,,shallow,,,arroyo trail under water,
+inc-019,flooding,low,no,37.69900,-121.87800,,,,,shallow,,,water along the curb on Hacienda Dr,
+inc-020,flooding,medium,no,37.65100,-121.88000,no,,,,shallow,,,turn lane flooded on Bernal Ave at Sunol Blvd,
+inc-021,flooding,medium,no,37.67400,-121.87200,,,,,shallow,,,creek over the path in the community park,
+inc-022,road_damage,high,yes,37.69900,-121.88500,yes,,,,,,,lane collapse on Owens Dr,
+inc-023,road_damage,medium,no,37.68500,-121.87450,no,,,,,,,deep pothole in the right lane of Santa Rita Rd,
+inc-024,road_damage,low,no,37.64400,-121.86500,no,,,,,,,cracked asphalt in a cul-de-sac,
+inc-025,road_damage,medium,no,37.64200,-121.91200,no,,,,,,,washed-out shoulder on Foothill Rd,
+inc-026,road_damage,high,yes,37.64500,-121.88100,yes,,,,,,,pavement heaved across Sunol Blvd,
+inc-027,road_damage,low,no,37.65950,-121.87350,no,,,,,,,small pothole on Ray St,
+inc-028,road_damage,medium,no,37.69300,-121.89500,no,,,,,,,manhole cover lifted on Hopyard at Stoneridge,
+inc-029,road_damage,medium,no,37.66500,-121.86500,no,,,,,,,long crack across Valley Ave,
+inc-030,road_damage,high,yes,37.69350,-121.90200,yes,,,,,,,lane edge caving in on Stoneridge Dr,
+inc-031,road_damage,low,no,37.65900,-121.89900,,,,,,vague_no_photo,,vague report from a residential street,No photo and no detail; the type can't be read from the text.
+inc-032,downed_line,high,yes,37.65950,-121.87100,yes,yes,,,,,,live line down across Neal St,
+inc-033,downed_line,high,yes,37.67200,-121.90200,yes,yes,,,,cross_type,,"pole and line down on Junipero St, called a tree",The residents call it a fallen tree; the photo shows a downed pole and line.
+inc-034,downed_line,medium,no,37.66500,-121.86200,,no,,,,,,leaning pole with sagging wires on Kolln St,
+inc-035,downed_line,low,no,37.64550,-121.87200,,no,,,,,,cable line hanging low over a driveway,
+inc-036,downed_line,high,yes,37.67200,-121.85500,yes,yes,,yes,,,,"car into a pole on Stanley Blvd, wires on the car",
+inc-037,downed_line,medium,no,37.65600,-121.88900,,no,,,,,,wires down along a park edge,
+inc-038,downed_line,high,yes,37.66680,-121.87120,no,yes,,,,landmark_only,,lines down along Santa Rita Rd by the high school,"The third report gives only a landmark, no location."
+inc-039,downed_line,medium,no,37.65200,-121.86500,no,no,,,,,,streetlight pole knocked over on Bernal Ave,
+inc-040,downed_line,high,yes,37.69950,-121.88000,,yes,,,,,,transformer and line down on Hacienda Dr near Owens,
+inc-041,none,,no,37.64000,-121.89000,,,,,,,,"deer by a fence, no damage",
+inc-042,none,,no,37.67000,-121.88000,,,,,,,,tidy street after the storm,
+inc-043,none,,no,37.68700,-121.90000,,,,,,,,ordinary park photo,
+inc-044,none,,no,37.66000,-121.88000,,,,,,,,off-topic question,
